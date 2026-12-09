@@ -1029,6 +1029,19 @@ test("the command line: scan, json, lens, and usage errors", () => {
   assert.match(run("lens", "triggers", "--check", "auto-entry", "--root", root).stdout, /check: auto-entry/);
   assert.match(run("ledger", "triggers", "--root", root, "--max", "3").stdout, /this list: 3 from 0/);
   assert.match(run("ledger", "triggers", "--root", root, "--answered", "deadbeef,cafef00d").stdout, /not in this ledger 2/);
+  // --answered with nothing after it means nothing was answered: it never falls back to the plain list
+  const nothing = run("ledger", "triggers", "--answered", "--root", root).stdout;
+  assert.match(nothing, /^ledger triggers: owed (\d+) · answered 0 · missing \1$/m);
+  assert.match(nothing, /^INCOMPLETE: every missing id needs an answer/m);
+  assert.match(run("ledger", "triggers", "--root", root, "--answered").stdout, /· answered 0 · missing \d+/);
+  // --ids lists only the ids named, with their detail; text that is not an id selects nothing
+  const listed = run("ledger", "triggers", "--root", root).stdout.split("\n").filter((l) => /^[0-9a-f]{8} /.test(l)).map((l) => l.slice(0, 8));
+  assert.ok(listed.length > 3);
+  const two = [listed[3], listed[1]];
+  const named = run("ledger", "triggers", "--root", root, "--ids", `${two[0]},${two[1]},IGNORE,zzzzzzzz`).stdout;
+  assert.match(named, /this list: 2 of the 2 id\(s\) named$/m);
+  assert.deepEqual(named.split("\n").filter((l) => /^[0-9a-f]{8} /.test(l)).map((l) => l.slice(0, 8)), [listed[1], listed[3]]);
+  assert.match(run("ledger", "triggers", "--root", root, "--ids").stdout, /this list: 0 of the 0 id\(s\) named$/m);
   // the working brief of each lens is the scanner's own text, printed whatever the folder
   for (const lens of Object.keys(T.LENSES)) {
     const brief = run("brief", lens, "--root", path.join(root, "missing"));

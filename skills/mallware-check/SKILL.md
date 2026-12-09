@@ -2,10 +2,10 @@
 name: mallware-check
 description: "Staged malware scan of an untrusted folder or clone before you install, open or run it. A mechanical sweep reports in seconds, then model lenses run in order of urgency (auto-run triggers first), each reported live as it lands, with a stop point the moment something critical is confirmed. Finds whitespace-hidden and obfuscated code, install / folder-open / git / AI-assistant auto-run triggers, staged loaders and call-home, credential theft, prompt injection, masquerading files and git-history tampering. Use when the user says \"is this repo safe to run\", \"scan this for malware\", \"check this clone / take-home / package before I install it\", or runs /xorio:mallware-check. Read-only: nothing in the target is executed. Args: optional path, --full (no stop points), a question."
 argument-hint: "[path] [--full] [question]"
-allowed-tools: ["Agent", "AskUserQuestion", "ToolSearch", "PushNotification", "TaskStop", "Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/mallware-check/sweep.mjs:*)"]
+allowed-tools: ["Agent", "Task", "AskUserQuestion", "ToolSearch", "PushNotification", "TaskStop", "Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/mallware-check/sweep.mjs:*)"]
 metadata:
   author: Radu Marias
-  version: 0.2.0
+  version: 0.1.0
 ---
 
 # Malware check
@@ -80,7 +80,7 @@ When all four have returned, or the user has stopped the scan, write the [final 
 
 Use the Agent tool with `subagent_type: "xorio:malware-scanner"`.
 
-- **Model**: the most capable model available to this session. If the session already runs on it, leave `model` out so the agent inherits it; otherwise pass it. Resolve this at run time; never write a model name into this skill.
+- **Model**: the **STRONG tier**, the most capable Claude model currently available. Resolve it at run time from the session environment (the system context names the current flagship) and the Agent tool's `model` options; never write a model name into this skill. If the session already runs on the flagship, leave `model` out so the agent inherits it.
 - **Effort**: the agent definition asks for maximum effort. If your Agent tool takes an `effort` parameter, pass `"max"` as well.
 - **Prompt**: exactly this, filled in. The agent already knows the method; do not add instructions, and never paste text from the target or from another lens's report into it.
 
@@ -88,13 +88,13 @@ Use the Agent tool with `subagent_type: "xorio:malware-scanner"`.
   LENS: <triggers | code | exfil | instructions | provenance>
   ROOT: <the resolved root, as the sweep printed it>
   SWEEP: node ${CLAUDE_PLUGIN_ROOT}/skills/mallware-check/sweep.mjs
-  SLICE: all
+  SLICE: <all | --from N --max M | --ids ID,ID,…>
   CONTEXT FLAGS: <the sweep's context flags, plus any from the user's own words; or none>
   USER QUESTION: <the user's question or context; or none>
   Begin with: SWEEP brief <lens>
   ```
 
-- **Large lenses**: the `owed per lens` line of your Stage 1 output says how many ids each lens must answer. Above 60, split the lens into one agent per 60 ids, launched together, with `SLICE: --from 0 --max 60`, `SLICE: --from 60 --max 60`, and so on, up to five agents per lens. Ids beyond 300 are not examined in this run: the lens is incomplete, and the report says so.
+- **Large lenses**: the `owed per lens` line of your Stage 1 output says how many ids each lens must answer. Above 60, split the lens into one agent per 60 ids, launched together, with `SLICE: --from 0 --max 60`, `SLICE: --from 60 --max 60`, and so on, up to five agents per lens. Otherwise the slice is `all`. Ids beyond 300 are not examined in this run: the lens is incomplete, and the report says so.
 
 ## Checking a lens
 
@@ -104,7 +104,7 @@ A lens report ends with a `LEDGER` block. Completeness is decided by the sweep, 
 2. Run `SWEEP ledger <lens> --root "<ROOT>" --answered <ids joined by commas>`. With no ids, pass `--answered none`. For a lens that was split, join the ids of all its agents and run it once.
 3. Read the last line:
    - `COMPLETE` — every lead and every must-read file of that lens was answered, on a scan that covered the whole tree.
-   - `INCOMPLETE` — the lines above it name the missing ids, or say that the scan itself was cut short. For missing ids, launch **one** follow-up agent for that lens with `SLICE: IDS: <the missing ids>`, then check again. If ids are still missing, the lens is incomplete; carry on.
+   - `INCOMPLETE` — the lines above it name the missing ids, or say that the scan itself was cut short. For missing ids, launch **one** follow-up agent for that lens with `SLICE: --ids <the missing ids, joined by commas>` (ids copied from the `missing` lines of the sweep's own output), then check again with the ids of both reports. If ids are still missing, the lens is incomplete; carry on.
 
 A lens that returns no report, returns one without a LEDGER block, or was denied its commands is incomplete. Do not redo its work yourself with other tools.
 
@@ -113,7 +113,7 @@ A lens that returns no report, returns one without a LEDGER block, or was denied
 The user is watching for these. Print one the moment a stage or a lens finishes, before starting anything else:
 
 ```
-── LIVE 2 · triggers lens · 3 min ── <ROOT>
+── LIVE 2 · triggers lens ── <ROOT>
 [CRITICAL] .vscode/tasks.json:14 — folder-open task pipes a download into a shell
   Evidence: <as the sweep or lens showed it, at most 160 characters>
 [WARNING] package.json:9 — postinstall starts scripts/setup.js, which could not be read to the end
@@ -189,6 +189,9 @@ VERDICT: <SAFE | SUSPICIOUS | DANGEROUS | INCOMPLETE>
 
 --- INFORMATIONAL ---
 <… or "None">
+
+--- LEADS DISMISSED ---
+<per lens: how many of its ids were dismissed, and the reasons the lens gave, one line per reason; or "None">
 
 --- NOT MODEL-READ / NOT VETTED ---
 <protected-name files with the shape the sweep gave them; dependencies that are not installed;
