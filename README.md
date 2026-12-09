@@ -88,7 +88,7 @@ Reads staged + unstaged diff and current branch, drafts a Conventional Commits m
 
 Answers "is this safe to install, open or run?" for a folder you do not yet trust, most urgent checks first, and tells you what it finds **as it finds it**:
 
-1. **Sweep** (a deterministic script, no model, seconds): code hidden off-screen, known-campaign indicators, files that are not what their extension says, and every command that runs by itself together with the files it starts.
+1. **Sweep** (a deterministic script, no model, seconds): code hidden off-screen, known-campaign indicators, files that are not what their extension says, and every command that runs by itself together with the files it starts and the local modules those files load.
 2. **`triggers` lens**: everything that executes on install, on opening the folder in an editor, on a git operation or when an AI assistant loads the folder.
 3. **`code`, `exfil`, `instructions`, `provenance` lenses**, in parallel: loaders and obfuscation, data theft and call-home, prompt injection, history and dependency tampering.
 

@@ -45,6 +45,9 @@ export const LIM = {
   followSteps: 120_000,
   followMs: 12_000,
   entries: 1500,
+  // local files that programs started unasked load: listed this many levels down, and this many in all
+  importDepth: 3,
+  autoImports: 24,
   outChars: 26_000, // stays under the Bash tool's output limit, so the top is never cut
 };
 // CRITICAL  mechanical and final          REVIEW  a lead: a lens confirms or dismisses it
@@ -1177,6 +1180,7 @@ export class Report {
     this.ids = new Set();
     this.cmds = []; // every command string found, with where it runs from: the queue followEntries works through
     this.queued = { auto: 0, manual: 0 };
+    this.autoEntries = new Map(); // file that runs unasked → how it is said to run: where followImports starts
     this.npm = new Map(); // package.json path → its scripts
     this.inv = {
       files: 0, bytes: 0, text: 0, lfs: 0, repos: [], surfaces: {}, commands: [], protected: [], opaque: [],
@@ -1916,7 +1920,10 @@ function surfaceChecks(R, rel, text, group, ext, kind) {
   // A program on a run surface: no pattern can vouch for it, so a lens reads it. One that a tool starts by
   // itself is an auto-entry; one that runs when the project is built, tested or started is a run-entry.
   if (!container && (script || CODE_EXT.has(ext) || kind === "script" || RUN_FORMAT.test(baseOf(rel)))) {
-    if (AUTO_GROUPS.has(group)) R.add("READ", "auto-entry", "triggers", rel, `${group} surface holding a program: a tool runs it without being asked`, { key: "entry" });
+    if (AUTO_GROUPS.has(group)) {
+      R.add("READ", "auto-entry", "triggers", rel, `${group} surface holding a program: a tool runs it without being asked`, { key: "entry" });
+      R.autoEntries.set(rel, "runs without being asked");
+    }
     else if (group === "run") R.add("READ", "run-entry", "code", rel, "a build, test or setup tool runs this file when the project is used", { key: "entry" });
   }
   let queued = 0;
@@ -2147,6 +2154,8 @@ function followEntries(R, w) {
       const from = `started by ${c.trigger} in ${vis(c.file, 80)}`;
       if (standing === "auto") R.add("READ", "auto-entry", "triggers", rel, `runs without being asked: ${from}`, { key: "entry", replace: true });
       else if (standing === "container") R.add("READ", "auto-entry", "triggers", rel, `runs by itself inside the dev container: ${from}`, { key: "entry", replace: true });
+      if (standing === "auto") R.autoEntries.set(rel, "runs without being asked");
+      else if (standing === "container" && !R.autoEntries.has(rel)) R.autoEntries.set(rel, "runs by itself inside the dev container");
       else if (!doneFiles.has(`auto\0${rel}`) && !doneFiles.has(`container\0${rel}`)) {
         // what a person told to "run the project" would start
         const script = /^npm script "([^"]*)"/.exec(c.trigger);
@@ -2191,6 +2200,128 @@ function followEntries(R, w) {
         return;
       }
       step(queue[i], queue);
+    }
+  }
+}
+
+// --------------------------------------------------------- following what loads
+// A command starts one file; that file brings others with it. `node scripts/setup.js` is as much
+// `lib/bootstrap.js` as it is `setup.js` when the second line of setup.js requires it.
+const MODULE_SUFFIXES = ["", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".tsx", ".jsx", "/index.js", "/index.mjs", "/index.cjs", "/index.ts"];
+// require("./x"), import("./x"), import … from "./x", import "./x", export … from "./x", and the calls that start a file as a process
+const JS_LOADS = /(?:\brequire\s*\(\s*|\bimport\s*\(\s*|\bfrom\s*|\bimport\s*|\b(?:fork|Worker|execFile(?:Sync)?|spawn(?:Sync)?)\s*\(\s*)(["'`])(\.{1,2}\/[^"'`\n\\]{1,200})\1/g;
+const isProgram = (rel) => {
+  const ext = extOf(rel);
+  return CODE_EXT.has(ext) || SHELL_EXT.has(ext) || (ext === "" && !PROSE_NAME.test(baseOf(rel)));
+};
+
+/**
+ * The local files a program brings in when it runs, as far as its source says so: in JavaScript what
+ * require, import, fork, Worker, spawn and execFile name by a relative path; elsewhere quoted relative
+ * paths that are programs in the tree; Python imports of local modules and the package files they run
+ * on the way; Ruby require_relative. `has` answers whether a
+ * path is a file of the tree. A path put together at run time is not seen here, which is why the lens
+ * that gets the file also reads it whole.
+ */
+export function localImports(rel, text, has) {
+  const dir = dirOf(rel);
+  const ext = extOf(rel);
+  const out = new Set();
+  const take = (base, spec, suffixes) => {
+    const specs = [spec];
+    // TypeScript sources name their neighbours by the name they will have once compiled
+    if (/\.[cm]?js$/.test(spec)) specs.push(spec.replace(/\.([cm]?)js$/, ".$1ts"), spec.replace(/\.js$/, ".tsx"));
+    for (const one of specs) {
+      for (const suffix of suffixes) {
+        const to = path.posix.normalize(path.posix.join(base, one + suffix));
+        if (to.startsWith("..") || to === "." || to === rel || !has(to) || !isProgram(to)) continue;
+        out.add(to);
+        return true;
+      }
+    }
+    return false;
+  };
+  // In JavaScript only what loads or starts a file counts: a bundler config also names its entry points
+  // as quoted paths, and those are bundled, not run. Elsewhere a quoted relative path to a program is rare
+  // enough to list as it stands.
+  if (JS_EXT.has(ext)) for (const m of text.matchAll(JS_LOADS)) take(dir, m[2], MODULE_SUFFIXES);
+  else for (const m of text.matchAll(/(["'`])(\.{1,2}\/[^"'`\n\\]{1,200})\1/g)) take(dir, m[2], [""]);
+  if (ext === "py" || ext === "pyw") {
+    // importing a.b.c runs a/__init__.py and a/b/__init__.py on the way to c
+    const load = (bases, name) => {
+      const parts = name.split(".").filter(Boolean);
+      for (const base of bases) {
+        let hit = false;
+        for (let k = 1; k <= parts.length; k++) {
+          const at = parts.slice(0, k).join("/");
+          if (take(base, `${at}/__init__.py`, [""])) hit = true;
+          if (k === parts.length && take(base, `${at}.py`, [""])) hit = true;
+        }
+        if (hit) return;
+      }
+    };
+    for (const m of text.matchAll(/^[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+([^\n#]+)|import[ \t]+([^\n#;]+))/gm)) {
+      if (m[4] !== undefined) {
+        for (const part of m[4].split(",")) load([dir, ""], part.trim().split(/\s+/)[0] ?? "");
+        continue;
+      }
+      let bases = [dir, ""];
+      if (m[1]) {
+        let up = dir;
+        for (let k = 1; k < m[1].length; k++) up = dirOf(up);
+        bases = [up];
+      }
+      if (m[2]) load(bases, m[2]);
+      for (const name of m[3].replace(/[()\\]/g, " ").split(",").map((x) => x.trim().split(/\s+/)[0])) {
+        if (/^\w+$/.test(name ?? "")) load(bases, m[2] ? `${m[2]}.${name}` : name);
+      }
+    }
+  }
+  if (ext === "rb" || ext === "rake" || ext === "gemspec" || /^(?:Rakefile|Gemfile)$/.test(baseOf(rel))) {
+    for (const m of text.matchAll(/\brequire_relative\s*\(?\s*["']([^"'\n]{1,200})["']/g)) take(dir, m[1], ["", ".rb"]);
+  }
+  return [...out];
+}
+
+/**
+ * What a file started unasked loads is started unasked too. Lists the local files such programs bring
+ * in, a few levels down, as must-read items for the triggers lens. Bounded: where the list stops, one
+ * lead says so, and the lens follows the rest by hand.
+ */
+function followImports(R, w) {
+  const byRel = new Map();
+  for (const f of w.files) if (!(f.dep && f.tracked !== true)) byRel.set(f.rel, f);
+  const has = (rel) => byRel.has(rel);
+  const pending = [...R.autoEntries].map(([rel, light]) => ({ rel, light, depth: 0 }));
+  let listed = 0;
+  for (let i = 0; i < pending.length; i++) {
+    const { rel, light, depth } = pending[i];
+    let text;
+    try {
+      const r = readCapped(byRel.get(rel).abs, 2 * 1024 * 1024);
+      if (!readsAsText(r.buf, sniff(r.buf))) continue;
+      text = decodeText(r.buf).text;
+    } catch {
+      continue;
+    }
+    for (const dep of localImports(rel, text, has)) {
+      if (R.autoEntries.has(dep)) continue;
+      // an empty file (the usual package marker) runs nothing: it is not something to read
+      let empty = false;
+      try {
+        empty = fs.lstatSync(byRel.get(dep).abs).size === 0;
+      } catch {
+        // listed all the same: a file that cannot be read is for the lens to say
+      }
+      if (empty) continue;
+      if (listed >= LIM.autoImports) {
+        R.add("REVIEW", "auto-entry-more", "triggers", rel, `${light}, and what it loads goes past the ${LIM.autoImports} local files the sweep lists: follow what this file and the ones after it load`, { key: "more" });
+        return;
+      }
+      listed++;
+      R.autoEntries.set(dep, light);
+      R.add("READ", "auto-entry", "triggers", dep, `${light}: loaded by ${vis(rel, 80)}`, { key: "entry" });
+      if (depth + 1 < LIM.importDepth) pending.push({ rel: dep, light, depth: depth + 1 });
     }
   }
 }
@@ -2374,6 +2505,7 @@ export function runScan(root, { budgetMs = LIM.budgetMs, depsBudgetMs = LIM.deps
   pass(main, budgetMs, "project");
   pass(deps, depsBudgetMs, "installed-dependency");
   followEntries(R, w);
+  followImports(R, w);
 
   for (const d of w.depDirs) {
     R.inv.depDirs.push({ rel: vis(d.rel, 100), files: d.files, tracked: d.tracked });

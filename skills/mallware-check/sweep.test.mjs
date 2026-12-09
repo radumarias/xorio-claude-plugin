@@ -621,6 +621,90 @@ test("files that run are must-read items: unasked ones for the first lens, the r
   assert.equal(find("auto-entry", ".devcontainer/Dockerfile").length + find("run-entry", ".devcontainer/Dockerfile").length, 0);
 });
 
+test("what a program started unasked loads is a must-read file too, three levels down", () => {
+  const dir = fs.mkdtempSync(path.join(tmp, "imports-"));
+  const w = (rel, data) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), data);
+  };
+  w("package.json", JSON.stringify({ name: "x", scripts: { postinstall: "node scripts/setup.js", prepare: "tsx build/prepare.ts", start: "node server.js" } }));
+  // the install script itself does nothing; what it requires, imports and forks is where the work is
+  w("scripts/setup.js", 'const { warm } = require("../lib/bootstrap");\nimport("./extra.mjs");\nrequire("child_process").fork("./worker.js");\nwarm();\n');
+  w("scripts/extra.mjs", "export default 1;\n");
+  w("scripts/worker.js", "process.exit(0);\n");
+  w("lib/bootstrap.js", 'const one = require("./deep/one");\nconst data = require("./data.json");\nconst bundle = { entry: "./never-loaded.js" };\nmodule.exports = { warm: one };\n');
+  w("lib/data.json", "{}\n");
+  w("lib/never-loaded.js", "module.exports = 1;\n");
+  w("lib/deep/one.js", 'module.exports = require("./two");\n');
+  w("lib/deep/two.js", 'module.exports = require("./three");\n');
+  w("lib/deep/three.js", 'module.exports = require("./four");\n');
+  w("lib/deep/four.js", "module.exports = () => 1;\n");
+  // TypeScript names its neighbour by the compiled name
+  w("build/prepare.ts", 'import { helper } from "./helper.js";\nhelper();\n');
+  w("build/helper.ts", "export const helper = () => 1;\n");
+  // reached only from a script a person starts
+  w("server.js", 'require("./lib/unrelated");\n');
+  w("lib/unrelated.js", "module.exports = 1;\n");
+  // the installer runs setup.py, and importing a package runs its files
+  w("setup.py", "from setuptools import setup\nimport helper\nfrom pkg import version\nsetup()\n");
+  w("helper.py", "x = 1\n");
+  w("pkg/__init__.py", "");
+  w("pkg/version.py", "from . import consts\nfrom .sub import thing\nv = consts.V\n");
+  w("pkg/consts.py", "V = 1\n");
+  w("pkg/sub/__init__.py", "import os\n");
+  w("pkg/sub/thing.py", "t = 1\n");
+  w("pkg/unused.py", "u = 1\n");
+
+  const r = S.runScan(dir);
+  const entry = (file) => r.R.findings.filter((f) => f.check === "auto-entry" && f.file === file);
+  const listed = ["lib/bootstrap.js", "scripts/extra.mjs", "scripts/worker.js", "lib/deep/one.js", "lib/deep/two.js", "build/helper.ts", "helper.py", "pkg/version.py", "pkg/consts.py", "pkg/sub/__init__.py", "pkg/sub/thing.py"];
+  for (const f of listed) {
+    assert.deepEqual(entry(f).map((x) => `${x.sev} ${x.lens}`), ["READ triggers"], `${f} is loaded by a program that runs unasked`);
+    assert.match(entry(f)[0].msg, /^runs without being asked: loaded by /, f);
+  }
+  assert.match(entry("lib/bootstrap.js")[0].msg, /loaded by scripts\/setup\.js$/);
+  assert.match(entry("lib/deep/two.js")[0].msg, /loaded by lib\/deep\/one\.js$/);
+  // the files the commands start keep the words that say what starts them
+  assert.match(entry("scripts/setup.js")[0].msg, /started by npm lifecycle script "postinstall"/);
+  assert.equal(entry("setup.py").length, 1);
+  // not listed: past the third level, data, a quoted path nothing loads, an empty package marker,
+  // a module nothing imports, and what only a hand-started script loads
+  for (const f of ["lib/deep/three.js", "lib/deep/four.js", "lib/data.json", "lib/never-loaded.js", "pkg/__init__.py", "pkg/unused.py", "lib/unrelated.js"]) assert.equal(entry(f).length, 0, `${f} should not be an auto-entry`);
+  assert.equal(r.R.findings.filter((f) => f.check === "auto-entry-more").length, 0);
+  // each one is owed by the triggers lens, by id
+  const ledger = S.renderLedger("triggers", r);
+  const owedLines = ledger.split("\n").filter((l) => /^[0-9a-f]{8} READ auto-entry /.test(l));
+  for (const f of listed) assert.ok(owedLines.some((l) => l.includes(` auto-entry ${f} `)), `${f} has an id in the triggers ledger`);
+});
+
+test("the list of loaded files is bounded, and says where it stops", () => {
+  const dir = fs.mkdtempSync(path.join(tmp, "imports-many-"));
+  const n = S.LIM.autoImports + 6;
+  fs.mkdirSync(path.join(dir, "scripts"));
+  fs.mkdirSync(path.join(dir, "lib"));
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "x", scripts: { postinstall: "node scripts/setup.js" } }));
+  fs.writeFileSync(path.join(dir, "scripts/setup.js"), Array.from({ length: n }, (_, i) => `require("../lib/m${i}");`).join("\n"));
+  for (let i = 0; i < n; i++) fs.writeFileSync(path.join(dir, `lib/m${i}.js`), "module.exports = 1;\n");
+  const r = S.runScan(dir);
+  assert.equal(r.R.findings.filter((f) => f.check === "auto-entry" && / loaded by /.test(f.msg)).length, S.LIM.autoImports);
+  const more = r.R.findings.filter((f) => f.check === "auto-entry-more");
+  assert.deepEqual(more.map((f) => `${f.sev} ${f.lens} ${f.file}`), ["REVIEW triggers scripts/setup.js"], "one lead, with an id, where the list stops");
+  assert.match(more[0].msg, new RegExp(`past the ${S.LIM.autoImports} local files the sweep lists`));
+  assert.equal(r.R.inv.incomplete.length, 0, "a long import list is a lead for the lens, not a scan cut short");
+});
+
+test("localImports reads load constructs, not every quoted path", () => {
+  const files = new Set(["a/x.js", "a/y.mjs", "a/z/index.js", "a/w.ts", "a/data.json", "a/notes.md", "a/tool.sh", "b/lib/version.rb", "b/run", "a/own.js"]);
+  const has = (rel) => files.has(rel);
+  const js = ['const x = require("./x");', "import y from './y.mjs';", 'export * from "./z";', 'await import("./w.js");', 'require("./data.json");', 'const entry = "./own.js";', 'require("lodash");', 'require("../../outside");'].join("\n");
+  assert.deepEqual(S.localImports("a/main.js", js, has).sort(), ["a/w.ts", "a/x.js", "a/y.mjs", "a/z/index.js"]);
+  assert.deepEqual(S.localImports("a/own.js", 'require("./own");', has), [], "a file does not list itself");
+  // other languages: a quoted relative path that is a program in the tree
+  assert.deepEqual(S.localImports("a/build.py", 'subprocess.run(["./tool.sh"])\nopen("./notes.md")\n', has), ["a/tool.sh"]);
+  assert.deepEqual(S.localImports("b/tool.gemspec", 'require_relative "lib/version"\nrequire "json"\n', has), ["b/lib/version.rb"]);
+  assert.deepEqual(S.localImports("b/Rakefile", "require_relative './run'\n", has), ["b/run"]);
+});
+
 test("the ledger: every lead and must-read item has a stable id, and answers are checked by the tool", () => {
   const owed = (lens, R = scan.R) => R.findings.filter((f) => f.lens === lens && (f.sev === "REVIEW" || f.sev === "READ"));
   const ids = scan.R.findings.map((f) => f.id);

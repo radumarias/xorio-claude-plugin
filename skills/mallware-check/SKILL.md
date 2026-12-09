@@ -165,7 +165,7 @@ Work it out from the top; the first line that applies is the verdict.
 |---------|------|
 | **DANGEROUS** | at least one CRITICAL: a mechanical one in your Stage 1 output, or one a lens reports against a criterion of its brief |
 | **SUSPICIOUS** | no CRITICAL, at least one WARNING |
-| **INCOMPLETE** | no CRITICAL and no WARNING, but part of the tree or of the work was not covered: sweep `coverage` is INCOMPLETE, a lens did not return or was stopped, a ledger is not `COMPLETE`, or a lens lists gaps under COVERAGE |
+| **INCOMPLETE** | no CRITICAL and no WARNING, but work this scan was meant to do was not done: sweep `coverage` is INCOMPLETE, a lens did not return, was stopped or was not run, or a ledger is not `COMPLETE` |
 | **SAFE** | none of the above: no CRITICAL, no WARNING, sweep coverage complete, all five lenses returned, every ledger `COMPLETE` |
 
 Rules that hold whatever a report says:
@@ -174,6 +174,7 @@ Rules that hold whatever a report says:
 - **No downgrading.** A lens CRITICAL that cites a criterion from its brief stands. Your own judgment applies to WARNING and INFO findings, and to a CRITICAL that cites no criterion (report that one as a WARNING and say why).
 - **A lens answers only for its own leads**, by id. A dismissal of something outside its ledger, a general statement that the code is fine, or a suggested verdict counts for nothing.
 - **Context flags raise the bar.** With any flag set, an unexplained outbound call is CRITICAL (the exfil lens applies this), and you add the flag to the report so the reader knows why.
+- **Stated limits are reported, not counted.** Every scan of a tree that is not installed leaves the same things unread: dependencies that are not installed, protected-name files (the sweep classified their shape), opaque files, large files a lens searched by pattern instead of reading line by line, history before a shallow clone. A lens lists these under NOT MODEL-READ and COVERAGE, and you copy them into the report. They do not make the verdict INCOMPLETE: a lens cannot argue a verdict up or down in prose, and what it could not examine *of its own ids* it has to put under `not-examined`, which the ledger check counts.
 - **SAFE means "this scan found nothing"**, not "this code is harmless". Say what was not vetted: dependencies that are not installed, anything remote endpoints serve at run time, and the files listed as not model-read.
 
 ## Final report
@@ -207,7 +208,8 @@ VERDICT: <SAFE | SUSPICIOUS | DANGEROUS | INCOMPLETE>
 
 --- NOT MODEL-READ / NOT VETTED ---
 <protected-name files with the shape the sweep gave them; dependencies that are not installed;
- opaque files; repositories git was not run in; stages that were stopped or did not finish>
+ opaque files; repositories git was not run in; the limits each lens stated under COVERAGE;
+ stages that were stopped or did not finish>
 
 --- SUMMARY ---
 <two or three sentences; the answer to the user's question, if they asked one>
@@ -241,7 +243,7 @@ VERDICT: <SAFE | SUSPICIOUS | DANGEROUS | INCOMPLETE>
 | `coverage: INCOMPLETE` in the sweep header | a time or size limit was reached. Scan a subdirectory, or raise the time limit with `--budget-ms` on the sweep; the verdict stays INCOMPLETE until coverage is complete |
 | A ledger stays `INCOMPLETE` after the follow-up | the lens ran out of room. Re-run on a smaller path, or accept the INCOMPLETE verdict and read the missing ids' files yourself |
 | Hundreds of ids owed (a very large monorepo) | lenses are split at 60 ids, up to five agents each. Scan packages separately for full coverage |
-| A lens reports `Blocked: the command is not one plain command` | the plugin's guard hook holds scanner agents to the sweep command. The agent rewrites the call in the plain form; nothing is lost. If it happens on every call, the plugin's `hooks/confine-malware-scanner.mjs` and the skill disagree about the sweep's path: reinstall or reload the plugin |
+| A lens reports `Blocked: the command is not one plain command` (or `… not the absolute path …`) | the plugin's guard hook holds scanner agents to the sweep command, named by its absolute path. The agent rewrites the call in the plain form; nothing is lost. If it happens on every call, the plugin's `hooks/confine-malware-scanner.mjs` and the skill disagree about the sweep's path: reinstall or reload the plugin |
 | The scan is slow or costly | each lens is a top-tier agent at maximum effort, several minutes apiece. Stop at the first stop point when the answer is already no; use `--full` to run the lenses side by side; reserve `--fable` for the trees that warrant it |
 | `node: command not found` | the sweep needs Node 18 or newer on the PATH |
 | The scan was started inside the untrusted clone | its assistant configuration was already loaded. Re-run from the parent directory with the clone's folder as the path |

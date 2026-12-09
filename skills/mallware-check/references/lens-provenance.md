@@ -45,11 +45,13 @@ Where git was not run in a repository, say so and why: its configuration can mak
 
 - rewritten or force-pushed history with no finding attached to it
 - attributes that hide source paths from review, with no finding in them
-- non-registry dependency sources inside the project's own organisation, package aliases, overrides, a missing lockfile
+- in what installing or running the project pulls in: a non-registry dependency source inside the project's own organisation, a package alias, or an override that swaps a package for another source
 - native binaries, archives or bytecode with no visible reason to be committed
 - files that are committed and ignored at once
 - credential-shaped strings committed to the tree (say where, never the value)
 - a repository in which git could not safely be run
+
+**INFO, not a WARNING**: a missing lockfile (libraries often commit none; say that versions then float to whatever the registry serves that day), and a non-registry source that only an optional test, docs or development environment uses and that nothing starts by itself.
 
 **Not findings**: vendored libraries with their licence, test fixtures that are binary by nature (sample archives for a compression tool), lockfile entries for the registry the project is published to, a native add-on built from sources in the tree.
 

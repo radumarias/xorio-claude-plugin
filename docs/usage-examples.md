@@ -405,7 +405,9 @@ What it looks for:
 
 The report ends with a **SAFE / SUSPICIOUS / DANGEROUS / INCOMPLETE** verdict, a
 recommendation, and containment steps when DANGEROUS. INCOMPLETE means nothing was found
-but part of the tree or of the work was not covered; the report says which part. SAFE means
+but the scan did not do all of its work (the sweep was cut short, a lens did not return, or a
+lead was left unanswered); the report says which. Limits every such scan has, like large
+files searched by pattern, are listed in the report and do not count against it. SAFE means
 the scan found nothing, not that the code is harmless: dependencies that are not installed
 and whatever a remote endpoint serves at run time are outside its view. The scan never runs
 anything in the target — nor should you, until the verdict is in. The lens agents cannot:

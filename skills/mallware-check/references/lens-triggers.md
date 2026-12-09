@@ -24,7 +24,8 @@ Your ids, by check:
 
 | Check | What it means | What you do |
 |-------|---------------|-------------|
-| `auto-entry` (READ) | a file in the tree that an automatic command starts, or a program sitting on an install, open, git or assistant surface | read the whole file; follow what it loads |
+| `auto-entry` (READ) | a file in the tree that an automatic command starts, a program sitting on an install, open, git or assistant surface, or a local file one of those loads (`loaded by …`: the sweep follows `require`, `import` and the like three levels down) | read the whole file; follow what it loads beyond what is listed |
+| `auto-entry-more` | the list of loaded files stops here: programs that run unasked load more local files than the sweep lists | from the file named, follow the imports by hand as far as it takes to know what runs; dismiss once you have |
 | `install-script` | a package lifecycle script (`preinstall`, `install`, `postinstall`, `prepare`, …) | say what it starts; confirm only if that is not plainly the project's own build |
 | `auto-task-folder-open` | an editor task that runs when the folder is opened, directly or through `dependsOn` | same, and this one fires with no command typed at all |
 | `cmd-*` | a red flag inside a command or a script line: `download-exec`, `runs-data-file`, `inline-code`, `preload`, `decode`, `home-secrets`, `network`, `background`, `security-tamper`, `persistence`, `privilege`, `host-access` | read the command in context; the flag names the mechanism, you judge the purpose |
