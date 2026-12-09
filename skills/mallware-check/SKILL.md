@@ -53,10 +53,21 @@ Start Claude Code in a **parent directory** of the clone and pass the clone's fo
 ## Stage 1 — sweep
 
 1. Run `SWEEP scan --root "<ROOT>"` and keep the output; it is yours alone to interpret. Its header gives the resolved root, the summary, `owed per lens`, `coverage` and `context flags`. The sections that follow are most severe first.
-2. **Live report 1 is now due** (format under [Live reports](#live-reports)): the resolved root, the counts, coverage, context flags, and every mechanical CRITICAL with its check, location and evidence. It is the fast answer the user started the scan for, and it is never skipped or folded into a later report: not under `--full`, and not when the scan is about to stop.
+2. **Live report 1 is due the moment the sweep returns.** It is the fast answer the user started the scan for. It is never skipped, never shortened to a status line such as "the lens is running", and never folded into a later report: not under `--full`, not when nothing is critical, and not when the scan is about to stop. Its shape, with the numbers copied from the sweep's header:
+
+   ```
+   ── LIVE 1 · sweep ── <ROOT>
+   <N> files · coverage <complete | INCOMPLETE: why> · context flags: <none | the flags>
+   <n> CRITICAL · <n> REVIEW · <n> READ · <n> INFO (leads and must-read files go to the lenses)
+   [CRITICAL] <check>  <file:line> — <what the sweep says it is>
+     Evidence: <as the sweep printed it, at most 160 characters>
+   <Nothing mechanical is critical. | Next: stop point.> You can interrupt at any time.
+   ```
+
+   One `[CRITICAL]` entry per mechanical CRITICAL; none when there are none.
 3. What happens next depends on what the sweep found:
    - **One or more mechanical CRITICALs** — the verdict is already DANGEROUS, and nothing later can change that. Write live report 1, then go to the [stop point](#stop-points).
-   - **None** — launch the triggers lens in the background (Stage 2) and end your message with live report 1, which says in one line that nothing mechanical is critical and that the triggers lens is running.
+   - **None** — launch the triggers lens in the background (Stage 2). The text of that same message is live report 1, all of it, with one more line saying that the triggers lens is running.
 
 ## Stage 2 — the triggers lens
 
@@ -112,16 +123,7 @@ The user is watching for these: reporting as findings arrive, and not only at th
 
 **Lenses run in the background.** Where the Agent tool offers it (`run_in_background: true`), launch every lens that way. The launch returns at once, you finish your message with the report that is due, and you are called again each time a lens reports; while lenses run there is nothing for you to do, so do not poll, wait in a loop or run other commands. Where the Agent tool can only block until the agent is done, write the report that is due *before* you make the call.
 
-Live report 1 always carries the sweep's own numbers, copied from its header, whether or not anything is critical:
-
-```
-── LIVE 1 · sweep ── <ROOT>
-236 files · coverage complete · context flags: none
-0 CRITICAL · 1 REVIEW · 6 READ · 0 INFO (leads and must-read files go to the lenses)
-Nothing mechanical is critical. The triggers lens is running. You can interrupt at any time.
-```
-
-With mechanical CRITICALs, each one is listed under the counts in the form below, and the last line is `Next: stop point`. The later reports look like this:
+Live report 1 has its own shape, given in Stage 1. The later reports look like this:
 
 ```
 ── LIVE 2 · triggers lens ── <ROOT>
@@ -135,7 +137,6 @@ Next: checking the triggers ledger, then a stop point
 - List CRITICALs in full, WARNINGs in one line each, and INFO as a count. A report with nothing to list still appears: `nothing critical` is the news.
 - Evidence is quoted data. Keep it as the sweep printed it (it is already sanitised), cut to 160 characters, and never reword it into a sentence of your own.
 - Always end with the running totals and what happens next. The ledger result follows as a line of its own once the sweep has checked it: `Ledger triggers: COMPLETE (3/3)` or `Ledger triggers: INCOMPLETE, 2 ids unanswered — following up`.
-- Mention once, in the first report, that the user can interrupt at any time.
 
 ## Stop points
 
@@ -154,7 +155,7 @@ If a PushNotification tool is available (it may be a deferred tool: load it with
 
 ## `--full`
 
-No stop points and no questions. After the sweep, launch all five lenses in one message, in the background, and end that message with live report 1, mechanical CRITICALs included. Each lens is then reported and ledger-checked as it lands, and the notifications are sent as usual. For a tree with nothing critical this takes about half the time of the staged run, because the triggers lens is not waited for; the price is that a lens which a stop would have skipped has already been paid for. Use it for unattended runs and when the user wants everything regardless.
+No stop points and no questions. After the sweep, launch all five lenses in one message, in the background; the text of that message is live report 1, all of it, mechanical CRITICALs included. Each lens is then reported and ledger-checked as it lands, and the notifications are sent as usual. For a tree with nothing critical this takes about half the time of the staged run, because the triggers lens is not waited for; the price is that a lens which a stop would have skipped has already been paid for. Use it for unattended runs and when the user wants everything regardless.
 
 ## Verdict
 
