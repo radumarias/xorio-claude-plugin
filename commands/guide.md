@@ -292,7 +292,7 @@ Answers "is this folder safe to install, open or run?", most urgent checks first
 1. A deterministic sweep (seconds, no model): hidden code, known-campaign indicators, disguised files, commands that run by themselves
 2. The `triggers` lens: what executes on install, folder open, git operations and AI-assistant loads
 3. The `code`, `exfil`, `instructions` and `provenance` lenses in parallel
-4. At the first confirmed critical finding it notifies the user and asks once whether to stop or continue; `--full` skips the question and runs everything
+4. At the first confirmed critical finding it notifies the user and asks once whether to stop or continue; `--full` skips the question and runs all five lenses together; `--fable` runs the lenses on Fable
 
 Read-only: nothing in the target is executed.
 

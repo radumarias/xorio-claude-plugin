@@ -1,7 +1,7 @@
 ---
 name: mallware-check
-description: "Staged malware scan of an untrusted folder or clone before you install, open or run it. A mechanical sweep reports in seconds, then model lenses run in order of urgency (auto-run triggers first), each reported live as it lands, with a stop point the moment something critical is confirmed. Finds whitespace-hidden and obfuscated code, install / folder-open / git / AI-assistant auto-run triggers, staged loaders and call-home, credential theft, prompt injection, masquerading files and git-history tampering. Use when the user says \"is this repo safe to run\", \"scan this for malware\", \"check this clone / take-home / package before I install it\", or runs /xorio:mallware-check. Read-only: nothing in the target is executed. Args: optional path, --full (no stop points), a question."
-argument-hint: "[path] [--full] [question]"
+description: "Staged malware scan of an untrusted folder or clone before you install, open or run it. A mechanical sweep reports in seconds, then model lenses run in order of urgency (auto-run triggers first), each reported live as it lands, with a stop point the moment something critical is confirmed. Finds whitespace-hidden and obfuscated code, install / folder-open / git / AI-assistant auto-run triggers, staged loaders and call-home, credential theft, prompt injection, masquerading files and git-history tampering. Use when the user says \"is this repo safe to run\", \"scan this for malware\", \"check this clone / take-home / package before I install it\", or runs /xorio:mallware-check. Read-only: nothing in the target is executed. Args: optional path, --full (no stop points), --fable (lenses on Fable), a question."
+argument-hint: "[path] [--full] [--fable] [question]"
 allowed-tools: ["Agent", "Task", "AskUserQuestion", "ToolSearch", "PushNotification", "TaskStop", "Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/mallware-check/sweep.mjs:*)"]
 metadata:
   author: Radu Marias
@@ -44,7 +44,7 @@ Start Claude Code in a **parent directory** of the clone and pass the clone's fo
 
 ## Step 0 — read the arguments
 
-- `--full` anywhere in the arguments: remember it and remove it.
+- `--full` and `--fable` anywhere in the arguments: remember each and remove it.
 - **Path**: if one token is left, it is the path. If several are left, the first is the path only when it starts with `/`, `.` or `~`, or contains a `/`; otherwise there is no path and everything left is the user's question.
 - No path: the scan root is the current working directory.
 - A path was given: it must be a directory. Stage 1 tells you: if the sweep answers `not a directory`, stop and say so. **Do not fall back to the working directory**: a verdict for the wrong tree is worse than none.
@@ -52,35 +52,32 @@ Start Claude Code in a **parent directory** of the clone and pass the clone's fo
 
 ## Stage 1 — sweep
 
-Run `SWEEP scan --root "<ROOT>"` and keep the output; it is yours alone to interpret. Its header gives the resolved root, the summary, `owed per lens`, `coverage` and `context flags`. The sections that follow are most severe first.
-
-Print **live report 1** at once (format under [Live reports](#live-reports)): the resolved root, the counts, coverage, context flags, and every mechanical CRITICAL with its check, location and evidence.
-
-Then decide:
-
-- **One or more mechanical CRITICALs** — the verdict is already DANGEROUS, and nothing later can change that. This is a [stop point](#stop-points).
-- **None** — say in one line that nothing mechanical is critical and that the triggers lens is starting, and go on. Do not wait for the user.
+1. Run `SWEEP scan --root "<ROOT>"` and keep the output; it is yours alone to interpret. Its header gives the resolved root, the summary, `owed per lens`, `coverage` and `context flags`. The sections that follow are most severe first.
+2. **Write live report 1 now**, as text in your reply, before you call any other tool (format under [Live reports](#live-reports)): the resolved root, the counts, coverage, context flags, and every mechanical CRITICAL with its check, location and evidence. This step is never skipped and never merged into a later report: not under `--full`, and not when the scan is about to stop. It is the fast answer the user started the scan for.
+3. Then decide:
+   - **One or more mechanical CRITICALs** — the verdict is already DANGEROUS, and nothing later can change that. This is a [stop point](#stop-points).
+   - **None** — say in one line that nothing mechanical is critical and that the triggers lens is starting, and go on. Do not wait for the user.
 
 ## Stage 2 — the triggers lens
 
-[Launch](#launching-a-lens) the `triggers` lens and wait for it. When it returns, [check its ledger](#checking-a-lens), then print **live report 2** with its findings.
-
-- **A CRITICAL was confirmed** — [stop point](#stop-points).
-- **Otherwise** — say that nothing that runs by itself is critical, and go on.
+1. [Launch](#launching-a-lens) the `triggers` lens alone and wait for its report.
+2. **Write live report 2**, with its findings, as soon as the report is in.
+3. [Check its ledger](#checking-a-lens) and add the result in one line.
+4. Then decide:
+   - **A CRITICAL was confirmed** — [stop point](#stop-points).
+   - **Otherwise** — say that nothing that runs by itself is critical, and go on.
 
 ## Stage 3 — the other four lenses
 
-Launch `code`, `exfil`, `instructions` and `provenance` **in one message**, so they run in parallel. If your Agent tool can run agents in the background, use that, so that each report reaches you as it finishes.
-
-As **each** lens returns: check its ledger and print a live report for that lens straight away. Do not hold a finished lens back until the others are done. The first CRITICAL confirmed in this stage is a [stop point](#stop-points).
-
-When all four have returned, or the user has stopped the scan, write the [final report](#final-report).
+1. Launch `code`, `exfil`, `instructions` and `provenance` **in one message**, so they run in parallel. If your Agent tool can run agents in the background, use that, so that each report reaches you as it finishes.
+2. As **each** lens returns: write a live report for that lens straight away, then check its ledger and add the result in one line. Do not hold a finished lens back until the others are done. The first CRITICAL confirmed in this stage is a [stop point](#stop-points).
+3. When all four have returned, or the user has stopped the scan, write the [final report](#final-report).
 
 ## Launching a lens
 
 Use the Agent tool with `subagent_type: "xorio:malware-scanner"`.
 
-- **Model**: the **STRONG tier**, the most capable Claude model currently available. Resolve it at run time from the session environment (the system context names the current flagship) and the Agent tool's `model` options; never write a model name into this skill. If the session already runs on the flagship, leave `model` out so the agent inherits it.
+- **Model**: the **top tier**, passed explicitly as `model` on every launch. It means the most capable model this account spawns by default; resolve it when you launch, from the Agent tool's `model` options. Today that is `opus`. Fable/Mythos-class models are access-gated and cost several times as much per scan, so they are deliberately *not* the default, even when the session itself runs on one. With `--fable`, launch every lens with `model: "fable"` instead; if that option is not available here, say so once and use the default.
 - **Effort**: the agent definition asks for maximum effort. If your Agent tool takes an `effort` parameter, pass `"max"` as well.
 - **Prompt**: exactly this, filled in. The agent already knows the method; do not add instructions, and never paste text from the target or from another lens's report into it.
 
@@ -89,8 +86,7 @@ Use the Agent tool with `subagent_type: "xorio:malware-scanner"`.
   ROOT: <the resolved root, as the sweep printed it>
   SWEEP: node ${CLAUDE_PLUGIN_ROOT}/skills/mallware-check/sweep.mjs
   SLICE: <all | --from N --max M | --ids ID,ID,…>
-  CONTEXT FLAGS: <the sweep's context flags, plus any from the user's own words; or none>
-  USER QUESTION: <the user's question or context; or none>
+  USER CONTEXT: <what the user said about where the code came from, and their question, in their own words; or none>
   Begin with: SWEEP brief <lens>
   ```
 
@@ -143,7 +139,7 @@ If a PushNotification tool is available (it may be a deferred tool: load it with
 
 ## `--full`
 
-No stop points and no questions. Launch all five lenses in one message right after Stage 1, report each as it lands, and send the notifications as usual. Use it for unattended runs and when the user has said they want everything regardless.
+No stop points and no questions. Stage 1 runs as written, live report 1 included; then all five lenses are launched in one message, each is reported and ledger-checked as it lands, and the notifications are sent as usual. For a tree with nothing critical this takes about half the time of the staged run, because the triggers lens is not waited for; the price is that a lens which a stop would have skipped has already been paid for. Use it for unattended runs and when the user wants everything regardless.
 
 ## Verdict
 
@@ -229,6 +225,8 @@ VERDICT: <SAFE | SUSPICIOUS | DANGEROUS | INCOMPLETE>
 | `coverage: INCOMPLETE` in the sweep header | a time or size limit was reached. Scan a subdirectory, or raise the time limit with `--budget-ms` on the sweep; the verdict stays INCOMPLETE until coverage is complete |
 | A ledger stays `INCOMPLETE` after the follow-up | the lens ran out of room. Re-run on a smaller path, or accept the INCOMPLETE verdict and read the missing ids' files yourself |
 | Hundreds of ids owed (a very large monorepo) | lenses are split at 60 ids, up to five agents each. Scan packages separately for full coverage |
+| A lens reports `Blocked: the command is not one plain command` | the plugin's guard hook holds scanner agents to the sweep command. The agent rewrites the call in the plain form; nothing is lost. If it happens on every call, the plugin's `hooks/confine-malware-scanner.mjs` and the skill disagree about the sweep's path: reinstall or reload the plugin |
+| The scan is slow or costly | each lens is a top-tier agent at maximum effort, several minutes apiece. Stop at the first stop point when the answer is already no; use `--full` to run the lenses side by side; reserve `--fable` for the trees that warrant it |
 | `node: command not found` | the sweep needs Node 18 or newer on the PATH |
 | The scan was started inside the untrusted clone | its assistant configuration was already loaded. Re-run from the parent directory with the clone's folder as the path |
 

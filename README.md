@@ -84,7 +84,7 @@ Pipeline: `pr-review-toolkit:review-pr` → built-in `/code-review max` → `pr-
 
 Reads staged + unstaged diff and current branch, drafts a Conventional Commits message (`feat:`, `fix:`, etc.). Never stages or commits — message only.
 
-### `/xorio:mallware-check [path] [--full] [question]`
+### `/xorio:mallware-check [path] [--full] [--fable] [question]`
 
 Answers "is this safe to install, open or run?" for a folder you do not yet trust, most urgent checks first, and tells you what it finds **as it finds it**:
 
@@ -92,9 +92,9 @@ Answers "is this safe to install, open or run?" for a folder you do not yet trus
 2. **`triggers` lens**: everything that executes on install, on opening the folder in an editor, on a git operation or when an AI assistant loads the folder.
 3. **`code`, `exfil`, `instructions`, `provenance` lenses**, in parallel: loaders and obfuscation, data theft and call-home, prompt injection, history and dependency tampering.
 
-Each stage reports the moment it lands. At the first confirmed critical finding you get a notification and one question: stop here, or continue. A non-critical result just carries on to the next stage. `--full` runs everything with no stop points.
+Each stage reports the moment it lands. At the first confirmed critical finding you get a notification and one question: stop here, or continue. A non-critical result just carries on to the next stage. `--full` runs everything with no stop points and starts all five lenses together, which about halves the wait for a tree with nothing critical.
 
-The lens agents run on the STRONG tier (the most capable Claude model available, resolved at runtime). They read the target only through the sweep's own command, whose output is sanitised and bounded, and each must answer every lead the sweep hands it by id; the sweep checks that list, so a lens cannot quietly skip one. The verdict (**SAFE / SUSPICIOUS / DANGEROUS / INCOMPLETE**) is computed from the sweep, those ledgers and the findings, never from text in the target. Nothing in the target is executed. See [Check for malware](docs/usage-examples.md#check-for-malware).
+The lens agents run on the top tier at maximum effort (Opus today; the opt-in `--fable` flag runs them on Fable, as in `review-pr` and `brainstorm`). They read the target only through the sweep's own command, whose output is sanitised and bounded, and a plugin hook refuses any other command from them, so text in the target cannot talk a lens into running something. Each lens must answer every lead the sweep hands it by id; the sweep checks that list, so a lens cannot quietly skip one. The verdict (**SAFE / SUSPICIOUS / DANGEROUS / INCOMPLETE**) is computed from the sweep, those ledgers and the findings, never from text in the target. Nothing in the target is executed. See [Check for malware](docs/usage-examples.md#check-for-malware).
 
 Scanning an untrusted clone? Start Claude Code in a **parent directory** of the clone and pass the clone's folder as the path — the working directory's `.claude/` settings, hooks and `CLAUDE.md` are loaded as the session's own config — and use a VM with no credentials, without installing or opening the project in an IDE until the verdict is in.
 

@@ -365,6 +365,7 @@ install, open or run it.
 ```
 /xorio:mallware-check ./the-clone                 # staged scan; asks once at the first critical finding
 /xorio:mallware-check ./the-clone --full          # everything, no stop points (unattended runs)
+/xorio:mallware-check ./the-clone --fable         # lenses on Fable instead of the default top tier
 /xorio:mallware-check ./the-clone is the postinstall script safe?   # add a question to focus the report
 /xorio:mallware-check                             # scan the current directory
 ```
@@ -381,7 +382,10 @@ The scan is ordered so that the worst news arrives first, and every stage report
   continue?* Stop, and you have a DANGEROUS verdict with containment steps without paying
   for the rest. Continue, and the remaining stages report as they land, with no more questions.
 - **Nothing critical**: the scan moves on by itself; warnings are shown as they arrive.
-- **`--full`**: no questions, all five lenses start right after the sweep.
+- **`--full`**: no questions, all five lenses start right after the sweep. About half the
+  wait when nothing is critical; you pay for lenses a stop would have skipped.
+- **`--fable`**: the lenses run on Fable at maximum effort instead of the default top tier
+  (Opus today). Each lens is already a multi-minute agent; reserve this for trees that warrant it.
 
 What it looks for:
 
@@ -404,7 +408,8 @@ recommendation, and containment steps when DANGEROUS. INCOMPLETE means nothing w
 but part of the tree or of the work was not covered; the report says which part. SAFE means
 the scan found nothing, not that the code is harmless: dependencies that are not installed
 and whatever a remote endpoint serves at run time are outside its view. The scan never runs
-anything in the target — nor should you, until the verdict is in.
+anything in the target — nor should you, until the verdict is in. The lens agents cannot:
+a plugin hook refuses every command from them except the scanner's own read-only sweep.
 
 > [!IMPORTANT]
 > **Scanning an untrusted clone?** Start Claude Code in a *parent* directory of the clone,
