@@ -70,7 +70,7 @@ Start Claude Code in a **parent directory** of the clone and pass the clone's fo
 
 1. Launch `code`, `exfil`, `instructions` and `provenance` **in one message**, in the background, so they run side by side and each report reaches you as it finishes.
 2. Each time a lens reports: check its ledger, then end the turn with a live report for that lens and its ledger line. Do not hold a finished lens back until the others are done. The first CRITICAL confirmed in this stage is a [stop point](#stop-points).
-3. When all four have reported, or the user has stopped the scan, the reply is that last live report followed by the [final report](#final-report).
+3. When every lens and every follow-up has reported, or the user has stopped the scan, the reply is that last live report followed by the [final report](#final-report).
 
 ## Launching a lens
 
@@ -89,7 +89,7 @@ Use the Agent tool with `subagent_type: "xorio:malware-scanner"`, in the backgro
   Begin with: SWEEP brief <lens>
   ```
 
-- **Large lenses**: the `owed per lens` line of your Stage 1 output says how many ids each lens must answer. Above 60, split the lens into one agent per 60 ids, launched together, with `SLICE: --from 0 --max 60`, `SLICE: --from 60 --max 60`, and so on, up to five agents per lens. Otherwise the slice is `all`. Ids beyond 300 are not examined in this run: the lens is incomplete, and the report says so.
+- **Large lenses**: the `owed per lens` line of your Stage 1 output says how many ids each lens must answer. Above 60, split the lens into one agent per 60 ids, launched together, with `SLICE: --from 0 --max 60`, `SLICE: --from 60 --max 60`, and so on, up to five agents per lens. Otherwise the slice is `all`. Ids beyond 300 are not examined in this run: the lens is incomplete, and the report says so. The agents of a split lens report in separate turns: give each one's findings in a live report as it lands (a CRITICAL in any of them is a stop point at once), and run the lens's ledger check when the last of them is back, with the ids of all of them. In the staged scan, Stage 3 starts once every triggers agent has reported.
 
 ## Checking a lens
 
@@ -99,7 +99,7 @@ A lens report ends with a `LEDGER` block. Completeness is decided by the sweep, 
 2. Run `SWEEP ledger <lens> --root "<ROOT>" --answered <ids joined by commas>`. With no ids, pass `--answered none`. For a lens that was split, join the ids of all its agents and run it once.
 3. Read the last line:
    - `COMPLETE` — every lead and every must-read file of that lens was answered, on a scan that covered the whole tree.
-   - `INCOMPLETE` — the lines above it name the missing ids, or say that the scan itself was cut short. For missing ids, launch **one** follow-up agent for that lens with `SLICE: --ids <the missing ids, joined by commas>` (ids copied from the `missing` lines of the sweep's own output), then check again with the ids of both reports. If ids are still missing, the lens is incomplete; carry on.
+   - `INCOMPLETE` — the lines above it name the missing ids, or say that the scan itself was cut short. For missing ids, launch **one** follow-up agent for that lens, in the background, with `SLICE: --ids <the missing ids, joined by commas>` (ids copied from the `missing` lines of the sweep's own output). Do not hold the next stage for it: say in your reply that the follow-up is running. Its report is one more live report, and a CRITICAL in it is a stop point. When it arrives, check the ledger again with the ids of both reports. If ids are still missing, the lens is incomplete; carry on.
 
 A lens that returns no report, returns one without a LEDGER block, or was denied its commands is incomplete. Do not redo its work yourself with other tools.
 
