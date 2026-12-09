@@ -359,43 +359,72 @@ of the PR review, use `/xorio:review-pr-mythos`.
 
 ## Check for malware
 
-Vet untrusted code (a cloned repo, a dependency, a plugin) before you run or trust it.
+Vet untrusted code (a cloned repo, a take-home project, a dependency, a plugin) before you
+install, open or run it.
 
 ```
-/xorio:mallware-check                        # scan the current directory
-/xorio:mallware-check is the postinstall script safe?   # add a question to focus the report
+/xorio:mallware-check ./the-clone                 # staged scan; asks once at the first critical finding
+/xorio:mallware-check ./the-clone --full          # everything, no stop points (unattended runs)
+/xorio:mallware-check ./the-clone --fable         # lenses on Fable instead of the default top tier
+/xorio:mallware-check ./the-clone is the postinstall script safe?   # add a question to focus the report
+/xorio:mallware-check                             # scan the current directory
 ```
 
-Dispatches **four** STRONG-tier agents in parallel, each with maximum thinking, to scan
-every file recursively for:
+The scan is ordered so that the worst news arrives first, and every stage reports **live**:
 
-- **malicious code & obfuscation** — dynamic `eval`/`exec`, encoded payloads, reverse
-  shells, crypto-miners;
-- **network / exfiltration / persistence** — call-home URLs, credential & data theft,
-  destructive commands, supply-chain install hooks (`preinstall`/`postinstall`, CI
-  secrets);
-- **Claude Code plugin threats & prompt injection** — malicious hooks/MCP configs,
-  hidden instructions in markdown, zero-width/RTL-override tricks;
-- **hidden & dormant payloads** — code hidden after long whitespace runs or behind
-  carriage returns / invisible characters, "font" files that are really JavaScript,
-  IDE and tool configs that auto-run on folder open or `npm start`, fetch-and-eval
-  loaders (incl. blockchain-RPC dead drops), and force-pushed history rewrites.
+| Stage | What runs | When you hear from it |
+|-------|-----------|-----------------------|
+| 1. Sweep | a deterministic script, no model | seconds |
+| 2. `triggers` lens | one agent: what runs by itself on install, folder open, git operations, AI-assistant loads | a few minutes |
+| 3. `code` · `exfil` · `instructions` · `provenance` lenses | four agents in parallel, each reported as it finishes | several minutes |
 
-It returns a consolidated report with a **SAFE / SUSPICIOUS / DANGEROUS** verdict and a
-clear recommendation, plus containment steps when DANGEROUS. The scan itself never
-runs anything in the target — nor should you, until the verdict is in.
+- **A critical finding** at any stage: you get a notification and one question, *stop here or
+  continue?* Stop, and you have a DANGEROUS verdict with containment steps without paying
+  for the rest. Continue, and the remaining stages report as they land, with no more questions.
+- **Nothing critical**: the scan moves on by itself; warnings are shown as they arrive.
+- **`--full`**: no questions, all five lenses start right after the sweep. When nothing is
+  critical that saves the wait for the triggers lens (a tenth to a third of the total in the
+  runs measured so far); you pay for lenses a stop would have skipped.
+- **`--fable`**: the lenses run on Fable at maximum effort instead of the default top tier
+  (Opus today). Each lens is already a multi-minute agent; reserve this for trees that warrant it.
+
+What it looks for:
+
+- **hidden and disguised code** — code after long whitespace runs, behind carriage returns
+  or invisible characters, "font" and "image" files that are really scripts, polyglots;
+- **things that run without being asked** — install scripts, folder-open tasks, editor and
+  dev-container settings, git hooks and attributes, AI-assistant hooks and MCP servers, and
+  the files each of those starts;
+- **loaders and obfuscation** — fetch-and-evaluate chains (including blockchain-RPC dead
+  drops), decoders, obfuscator output, reverse shells, miners;
+- **theft, call-home and persistence** — credential and wallet harvesting, unexplained
+  outbound hosts, start-up and scheduling entries, destructive commands;
+- **prompt injection** — instructions aimed at an assistant or at this scanner, in rules
+  files, READMEs, comments or hidden text;
+- **provenance** — rewritten history, non-registry dependencies, committed binaries, and a
+  plain list of what the scan could not see.
+
+The report ends with a **SAFE / SUSPICIOUS / DANGEROUS / INCOMPLETE** verdict, a
+recommendation, and containment steps when DANGEROUS. INCOMPLETE means nothing was found
+but the scan did not do all of its work (the sweep was cut short, a lens did not return, or a
+lead was left unanswered); the report says which. Limits every such scan has, like large
+files searched by pattern, are listed in the report and do not count against it. SAFE means
+the scan found nothing, not that the code is harmless: dependencies that are not installed
+and whatever a remote endpoint serves at run time are outside its view. The scan never runs
+anything in the target — nor should you, until the verdict is in. The lens agents cannot:
+a plugin hook refuses every command from them except the scanner's own read-only sweep.
 
 > [!IMPORTANT]
 > **Scanning an untrusted clone?** Start Claude Code in a *parent* directory of the clone,
-> not inside it. Claude Code loads the cwd's `.claude/settings*.json` (hooks, permissions),
-> `.mcp.json` and `CLAUDE.md` as the session's own configuration, so a hostile repo as cwd
-> runs its hooks and plants its instructions before the scan even starts. The scan recurses
-> into subfolders, so the clone is still fully covered. And until the verdict is in: use a VM
-> or container with no credentials, and do not `npm install`, build, or open the folder in an
-> IDE (`.vscode/tasks.json` can auto-run on folder open).
+> not inside it, and pass the clone's folder as the path. Claude Code loads the cwd's
+> `.claude/settings*.json` (hooks, permissions), `.mcp.json` and `CLAUDE.md` as the session's
+> own configuration, so a hostile repo as cwd runs its hooks and plants its instructions
+> before the scan even starts. And until the verdict is in: use a VM or container with no
+> credentials, and do not `npm install`, build, or open the folder in an IDE
+> (`.vscode/tasks.json` can auto-run on folder open).
 
 > [!NOTE]
-> The command is spelled **`mallware-check`** (double-L) — that's the real command name,
+> The skill is spelled **`mallware-check`** (double-L) — that's the real name,
 > not a typo.
 
 ---
