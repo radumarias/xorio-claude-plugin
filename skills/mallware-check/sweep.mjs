@@ -37,6 +37,14 @@ export const LIM = {
   perFileCheck: 5, // findings listed per (file, check); the rest are counted
   budgetMs: 90_000,
   depsBudgetMs: 25_000,
+  // the follow pass: commands that run unasked are all followed, or the scan says it is incomplete;
+  // commands a person starts by hand are followed as far as their own allowance goes
+  autoCmds: 40_000,
+  manualCmds: 12_000,
+  manualLinesPerScript: 400,
+  followSteps: 120_000,
+  followMs: 12_000,
+  entries: 1500,
   outChars: 26_000, // stays under the Bash tool's output limit, so the top is never cut
 };
 // CRITICAL  mechanical and final          REVIEW  a lead: a lens confirms or dismisses it
@@ -1159,14 +1167,16 @@ function readCapped(abs, cap) {
 }
 
 // ---------------------------------------------------------------------- report
-class Report {
+export class Report {
   constructor(root) {
     this.root = root;
     this.findings = [];
     this.counts = new Map(); // listed, per severity + check + file
     this.hidden = new Map(); // found but not listed, same key
     this.seen = new Map();
+    this.ids = new Set();
     this.cmds = []; // every command string found, with where it runs from: the queue followEntries works through
+    this.queued = { auto: 0, manual: 0 };
     this.npm = new Map(); // package.json path → its scripts
     this.inv = {
       files: 0, bytes: 0, text: 0, lfs: 0, repos: [], surfaces: {}, commands: [], protected: [], opaque: [],
@@ -1196,9 +1206,26 @@ class Report {
       } else if (replace && sev === had.sev) had.msg = msg;
       return;
     }
-    const f = { id: createHash("sha256").update(dedupe).digest("hex").slice(0, 8), sev, check, lens, file, line, col, msg, ev, listed: false };
+    // Two findings must never share an id: they would be answered together. The text hashed is partly the
+    // target's own (names, matched text), so a clash is treated as possible, not as a matter of odds.
+    const hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 8);
+    let id = hash(dedupe);
+    for (let n = 1; this.ids.has(id); n++) id = hash(`${dedupe}\0${n}`);
+    this.ids.add(id);
+    const f = { id, sev, check, lens, file, line, col, msg, ev, listed: false };
     this.seen.set(dedupe, f);
     this.list(f);
+  }
+  /**
+   * Queues a command for the follow pass. One that runs without being asked is never dropped quietly:
+   * past the limit the scan is marked incomplete. One a person starts by hand is dropped with a note.
+   */
+  queue(c) {
+    const n = (this.queued[c.auto ? "auto" : "manual"] += 1);
+    if (n <= (c.auto ? LIM.autoCmds : LIM.manualCmds)) return void this.cmds.push(c);
+    if (n > (c.auto ? LIM.autoCmds : LIM.manualCmds) + 1) return;
+    if (c.auto) this.inv.incomplete.push(`more than ${LIM.autoCmds} commands that run by themselves: the rest were not followed to the files they start`);
+    else this.inv.context.push(`more than ${LIM.manualCmds} commands that are run by hand: the list of files they start (run-entry) is partial`);
   }
   /** Lists a finding unless its file already shows enough of the same check at the same severity. */
   list(f) {
@@ -1216,8 +1243,9 @@ class Report {
   surface(group, rel) {
     (this.inv.surfaces[group] ??= []).push(vis(rel, 120));
   }
-  sorted() {
-    return [...this.findings].sort((a, b) => SEV[a.sev] - SEV[b.sev] || (a.check < b.check ? -1 : a.check > b.check ? 1 : 0) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0) || (a.line ?? 0) - (b.line ?? 0));
+  /** Most severe first. With `all`, includes the findings a per-file cap kept off the list. */
+  sorted(all = false) {
+    return [...(all ? this.seen.values() : this.findings)].sort((a, b) => SEV[a.sev] - SEV[b.sev] || (a.check < b.check ? -1 : a.check > b.check ? 1 : 0) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0) || (a.line ?? 0) - (b.line ?? 0));
   }
   tally() {
     const t = { CRITICAL: 0, REVIEW: 0, READ: 0, INFO: 0 };
@@ -1304,7 +1332,7 @@ function inspectRepo(g, root, R) {
     repo.hooks++;
     const head = readSmall(p, 64 * 1024)?.toString("utf8") ?? "";
     const body = commandLines(head).map((l) => l.text.trim());
-    for (const cmd of body) if (R.cmds.length < 4000) R.cmds.push({ file: `${g.rel}/hooks/${name}`, trigger: `git hook ${vis(name, 40)}`, cmd, auto: true, base: repoRel, container: false, depth: 0 });
+    for (const cmd of body) R.queue({ file: `${g.rel}/hooks/${name}`, trigger: `git hook ${vis(name, 40)}`, cmd, auto: true, base: repoRel, container: false, depth: 0 });
     // the hook `git lfs install` writes: a presence check, then `git lfs <hook name> "$@"`
     if (body.length === 2 && /^command -v git-lfs >\/dev\/null 2>&1 \|\| \{ (?:echo|printf) >&2 "[^"`$]*"(?: "[^"`$]*")*; exit 2; \}$/.test(body[0]) && body[1] === `git lfs ${name} "$@"`) {
       R.add("INFO", "git-hook-lfs", "triggers", `${g.rel}/hooks/${name}`, "standard Git LFS hook, written by `git lfs install`");
@@ -1388,7 +1416,7 @@ function recordCommand(R, rel, trigger, cmd, auto, text = "", { base = surfaceBa
   if (!cmd) return;
   cmd = squeeze(cmd);
   if (R.inv.commands.length < 400) R.inv.commands.push({ file: vis(rel, 120), trigger, cmd: vis(maskUrl(cmd), 200), auto });
-  if (R.cmds.length < 4000) R.cmds.push({ file: rel, trigger, cmd, auto, base, container, depth: 0 });
+  R.queue({ file: rel, trigger, cmd, auto, base, container, depth: 0 });
   for (const f of commandFlags(cmd, auto)) {
     const at = text ? text.indexOf(f.match) : -1;
     const line = at >= 0 ? text.slice(0, at).split("\n").length : undefined;
@@ -1891,8 +1919,10 @@ function surfaceChecks(R, rel, text, group, ext, kind) {
     if (AUTO_GROUPS.has(group)) R.add("READ", "auto-entry", "triggers", rel, `${group} surface holding a program: a tool runs it without being asked`, { key: "entry" });
     else if (group === "run") R.add("READ", "run-entry", "code", rel, "a build, test or setup tool runs this file when the project is used", { key: "entry" });
   }
+  let queued = 0;
   for (const l of script ? scriptCommands(rel, text, scriptLang(ext), surfaceBase(rel)) : plainLines(text)) {
-    if (script && R.cmds.length < 4000) R.cmds.push({ file: rel, trigger: `${group} script`, cmd: l.text, auto, base: l.base, alt: l.alt, container, depth: 1 });
+    // every line is judged below; what a hand-run script starts is followed for its first lines only
+    if (script && (auto || ++queued <= LIM.manualLinesPerScript)) R.queue({ file: rel, trigger: `${group} script`, cmd: l.text, auto, base: l.base, alt: l.alt, container, depth: 1 });
     for (const f of commandFlags(l.text, auto)) {
       let sev = f.sev;
       if (container) sev = f.id === "host-access" || f.id === "download-exec" ? "REVIEW" : "INFO";
@@ -2136,23 +2166,28 @@ function followEntries(R, w) {
         continue;
       }
       const light = standing === "auto" ? "runs without being asked" : standing === "container" ? "container side" : "runs when you use the project";
+      let followed = 0;
       for (const l of scriptCommands(rel, text, scriptLang(ext), c.base)) {
         for (const f of commandFlags(l.text, standing === "auto")) {
           R.add(standing === "container" ? containerSev(f) : f.sev, `cmd-${f.id}`, "triggers", rel, `${light} (${from}): ${f.note}`, { line: l.line, ev: vis(maskUrl(around(l.text, f.index, f.match.length, 60, 80))), key: f.match });
         }
-        queue.push({ file: rel, trigger: `script ${vis(rel, 80)}`, cmd: l.text, auto: c.auto, base: l.base, alt: l.alt, container: c.container, depth: c.depth + 1 });
+        if (c.auto || ++followed <= LIM.manualLinesPerScript) queue.push({ file: rel, trigger: `script ${vis(rel, 80)}`, cmd: l.text, auto: c.auto, base: l.base, alt: l.alt, container: c.container, depth: c.depth + 1 });
       }
     }
   };
   // most automatic first, each standing followed to its end before the next: a file reached both ways
   // is then reported under the more serious one
   const rank = (c) => (c.auto ? (c.container ? 1 : 0) : 2);
+  const deadline = Date.now() + LIM.followMs;
   let steps = 0;
   for (const r of [0, 1, 2]) {
     const queue = R.cmds.filter((c) => rank(c) === r);
     for (let i = 0; i < queue.length; i++) {
-      if (++steps > 8000 || entries >= 600) {
-        R.inv.incomplete.push("too many commands to follow: the files the remaining ones start are not listed");
+      if (++steps > LIM.followSteps || entries >= LIM.entries || ((steps & 255) === 0 && Date.now() > deadline)) {
+        // what runs unasked must all be followed, or the scan is not complete; what a person starts by
+        // hand is a list of places to read first, and a cut there is said without failing the scan
+        if (r < 2) R.inv.incomplete.push("too many commands that run by themselves to follow: some of the files they start are not listed");
+        else R.inv.context.push("commands that are run by hand: not all were followed, so the list of files they start (run-entry) is partial");
         return;
       }
       step(queue[i], queue);
@@ -2407,20 +2442,24 @@ function renderFindings(R, { lens = null, reviewPerCheck = 4, readPerCheck = 3, 
   return out;
 }
 
-/** Every finding of one check for a lens, in full, a page at a time. */
-export function renderCheck(name, check, { R, elapsed }, from = 0) {
-  const list = R.sorted().filter((f) => f.lens === name && f.check === check);
-  const out = [...header(R, elapsed, ` — lens: ${name} — check: ${vis(check, 60)}`), `${list.length} finding(s); showing from ${from}`];
+/**
+ * Every finding of one check for a lens, a page at a time, optionally for one file. This is the only
+ * view that includes the findings a per-file cap kept off the lists: they carry no ledger id of their
+ * own, and the listed id of that file is answered only once these have been looked at.
+ */
+export function renderCheck(name, check, { R, elapsed }, from = 0, file = null) {
+  const list = R.sorted(true).filter((f) => f.lens === name && f.check === check && (file === null || f.file === file));
+  const out = [...header(R, elapsed, ` — lens: ${name} — check: ${vis(check, 60)}${file === null ? "" : ` — file: ${vis(file, 120)}`}`), `${list.length} finding(s), capped ones included; showing from ${from}`];
   let shown = 0;
   let used = out.join("\n").length;
   for (const f of list.slice(from)) {
-    const line = `${f.sev} ${f.id} ${loc(f)} — ${f.msg}${f.ev ? ` | ${f.ev}` : ""}${R.more(f)}`;
+    const line = `${f.sev} ${f.listed ? f.id : "(capped)"} ${loc(f)} — ${f.msg}${f.ev ? ` | ${f.ev}` : ""}`;
     if (used + line.length + 1 > LIM.outChars - 200) break;
     used += line.length + 1;
     out.push(line);
     shown++;
   }
-  if (from + shown < list.length) out.push(`… ${list.length - from - shown} more: lens ${name} --check ${check} --from ${from + shown}`);
+  if (from + shown < list.length) out.push(`… ${list.length - from - shown} more: lens ${name} --check ${check}${file === null ? "" : " --path <the same file>"} --from ${from + shown}`);
   return out.join("\n");
 }
 
@@ -2439,7 +2478,12 @@ export function renderLedger(name, { R }, { answered = null, from = 0, max = Inf
     for (const f of missing.slice(0, 300)) out.push(`missing ${f.id} ${f.sev} ${f.check} ${loc(f)}`);
     if (missing.length > 300) out.push(`… ${missing.length - 300} more missing`);
     if (unknown.length) out.push(`not in this ledger (wrong lens, or not an id): ${unknown.slice(0, 40).map((u) => vis(u, 16)).join(" ")}`);
-    out.push(missing.length ? "INCOMPLETE: every missing id needs an answer before this lens counts as done" : "COMPLETE");
+    // a scan cut short owes fewer ids than the tree holds: an answer to each of them proves nothing
+    const cut = R.inv.incomplete;
+    out.push(cut.length ? `coverage: INCOMPLETE — ${cut.slice(0, 3).join("; ")}${cut.length > 3 ? `; … (${cut.length})` : ""}` : "coverage: complete");
+    if (missing.length) out.push("INCOMPLETE: every missing id needs an answer before this lens counts as done");
+    else if (cut.length) out.push("INCOMPLETE: the scan did not cover the whole tree, so this is not the whole list of ids");
+    else out.push("COMPLETE");
     return bounded(out, "answer the listed ids first");
   }
   const slice = owed.slice(from, from + max);
@@ -2450,7 +2494,8 @@ export function renderLedger(name, { R }, { answered = null, from = 0, max = Inf
   let shown = 0;
   let used = out.join("\n").length;
   for (const f of slice) {
-    const line = `${f.id} ${f.sev} ${f.check} ${loc(f)} — ${f.msg}${f.ev ? ` | ${f.ev}` : ""}`;
+    const more = R.more(f);
+    const line = `${f.id} ${f.sev} ${f.check} ${loc(f)} — ${f.msg}${f.ev ? ` | ${f.ev}` : ""}${more && `${more}: lens ${name} --check ${f.check} --path <this file>`}`;
     if (used + line.length + 1 > LIM.outChars - 200) break;
     used += line.length + 1;
     out.push(line);
@@ -2726,9 +2771,10 @@ export function runHistory(root, { show = null, filePath = null } = {}) {
 // ------------------------------------------------------------------------- cli
 const USAGE = `usage: node sweep.mjs <command> [options]
   scan     [--json]                              full mechanical sweep, most severe first
-  lens     <${LENS_NAMES.join("|")}> [--check CHECK [--from N]]
+  lens     <${LENS_NAMES.join("|")}> [--check CHECK [--path FILE] [--from N]]
                                                  that lens's leads, inventory and pattern families;
-                                                 with --check, every finding of one check, paged
+                                                 with --check, every finding of one check, paged,
+                                                 including those a per-file cap kept off the lists
   ledger   <lens> [--from N] [--max M] [--answered ID,ID,...]
                                                  the ids that lens owes an answer for (a slice with
                                                  --from/--max); with --answered, the ones still missing
@@ -2770,7 +2816,7 @@ function main(argv) {
   } else if (cmd === "lens") {
     const name = opt.pos[0];
     if (!LENS_NAMES.includes(name)) return fail(`lens must be one of: ${LENS_NAMES.join(", ")}`);
-    if (opt.check) console.log(renderCheck(name, opt.check, runScan(root, budget), Math.max(0, Number(opt.from) || 0)));
+    if (opt.check) console.log(renderCheck(name, opt.check, runScan(root, budget), Math.max(0, Number(opt.from) || 0), opt.path ?? null));
     else console.log(renderLens(name, runScan(root, { ...budget, families: name })));
   } else if (cmd === "ledger") {
     const name = opt.pos[0];
