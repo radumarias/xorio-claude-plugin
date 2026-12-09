@@ -2536,6 +2536,17 @@ function renderSurfaces(R, per = 25, groups = Object.keys(SURFACE_TITLES)) {
   return out;
 }
 
+/** What the sweep has settled about each repository's own machinery, so a lens does not probe `.git` by hand. */
+function renderGitState(R) {
+  const out = ["", "== GIT — already inspected by the sweep: config, hooks folder, attributes (any problem is a finding above) =="];
+  if (!R.inv.repos.length) out.push("none: no repository in this tree");
+  for (const r of R.inv.repos.slice(0, 20)) {
+    out.push(`    ${vis(r.rel, 100)}  config: ${r.gate ? "no key that makes git start a program" : `NOT SAFE to run git here (${vis(r.why.join("; "), 120)})`} · hooks: ${r.hooks ? `${r.hooks} live (listed above)` : "sample files only"}`);
+  }
+  if (R.inv.repos.length > 20) out.push(`    … ${R.inv.repos.length - 20} more repositories`);
+  return out;
+}
+
 function renderCommands(R, max) {
   const out = ["", `== COMMANDS — the literal strings that run (${R.inv.commands.length}) ==`];
   if (!R.inv.commands.length) out.push("none extracted");
@@ -2623,7 +2634,7 @@ export function renderLens(name, { R, families, elapsed }) {
     "",
     ...renderFindings(R, { lens: name, reviewPerCheck: 20, readPerCheck: 40, infoPerCheck: 6 }),
   ];
-  if (name === "triggers") out.push(...renderSurfaces(R, 150, ["install", "open", "git", "assistant-exec", "run", "ci"]), ...renderCommands(R, 150));
+  if (name === "triggers") out.push(...renderSurfaces(R, 150, ["install", "open", "git", "assistant-exec", "run", "ci"]), ...renderCommands(R, 150), ...renderGitState(R));
   if (name === "instructions") out.push(...renderSurfaces(R, 150, ["assistant-instr", "assistant-hide", "assistant-exec"]));
   if (name === "provenance") out.push(...renderInventory(R));
   if (families?.length) {
@@ -2814,6 +2825,10 @@ function fail(msg) {
 
 function main(argv) {
   const [cmd, ...rest] = argv;
+  if (cmd === "help" || cmd === "--help" || cmd === "-h") {
+    console.log(USAGE);
+    return 0;
+  }
   const opt = { e: [], pos: [] };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
@@ -2831,6 +2846,8 @@ function main(argv) {
     const name = opt.pos[0];
     if (!LENS_NAMES.includes(name)) return fail(`brief needs a lens: ${LENS_NAMES.join(", ")}`);
     process.stdout.write(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "references", `lens-${name}.md`), "utf8"));
+    // the command reference rides along, so a lens does not spend a call asking for it
+    console.log(`\n## Sweep commands\n\nEvery command but \`brief\` takes \`--root ROOT\`.\n\n\`\`\`\n${USAGE}\n\`\`\``);
     return 0;
   }
   const root = path.resolve(opt.root ?? process.cwd());

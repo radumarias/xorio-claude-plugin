@@ -390,10 +390,27 @@ test("surfaceGroup classifies paths by trigger", () => {
     "AGENTS.md": "assistant-instr", ".cursorrules": "assistant-instr", ".github/copilot-instructions.md": "assistant-instr", ".cursor/rules/a.mdc": "assistant-instr",
     ".cursorignore": "assistant-hide",
     "Dockerfile": "run", "Dockerfile.dev": "run", "vite.config.ts": "run", "conftest.py": "run", "justfile": "run", "setup.sh": "run",
+    ".envrc": "run", "mise.toml": "run", ".mise.toml": "run", "mise.local.toml": "run", "sub/.config/mise/config.toml": "run",
     ".github/workflows/ci.yml": "ci",
     "src/index.js": null, "README.md": null,
   };
   for (const [p, g] of Object.entries(cases)) assert.equal(S.surfaceGroup(p), g, `surfaceGroup(${p})`);
+});
+
+test("every kind of file the triggers brief names is one the sweep lists on a run surface", () => {
+  // The brief tells the lens that a kind of file which is not listed does not exist in the tree, so a kind
+  // named there must be on a surface. Backticked tokens that look like paths are checked; setting names are not.
+  const brief = fs.readFileSync(path.join(HERE, "references", "lens-triggers.md"), "utf8");
+  const part = brief.slice(brief.indexOf("## What to look for in a surface file"), brief.indexOf("## Criteria"));
+  assert.ok(part.length > 500, "the section is there");
+  const tokens = [...part.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
+  const looksLikePath = (t) => /^[\w.*\/-]+$/.test(t) && (/^[.*]/.test(t) || t.includes("/") || /\.(?:json|ya?ml|toml|cjs|py|cfg|rs|xml|props|targets|config|el|lua)$/.test(t) || /^(?:gradlew|mvnw)$/.test(t));
+  const paths = tokens.filter(looksLikePath);
+  assert.ok(paths.length > 40, `the brief names its file kinds in backticks (${paths.length} found)`);
+  for (const t of paths) {
+    const sample = t.replace(/^\*/, "x").replace(/\*/g, "").replace(/\/$/, "/x");
+    assert.ok(S.surfaceGroup(sample), `${t} (as ${sample}) is named in the triggers brief but is on no run surface`);
+  }
 });
 
 test("commands that run by themselves are quoted and judged; the same command run by hand is only a lead", () => {
@@ -1049,6 +1066,14 @@ test("the command line: scan, json, lens, and usage errors", () => {
     assert.match(brief.stdout, new RegExp(`^# Lens: ${lens}\\b`));
   }
   assert.equal(run("brief", "bogus").status, 2);
+  // a brief ends with the command reference, and asking for help is not an error
+  assert.match(run("brief", "code").stdout, /\n## Sweep commands\n[\s\S]*\n  ledger   <lens> \[--from N\]/);
+  for (const word of ["help", "--help", "-h"]) {
+    const help = run(word);
+    assert.equal(help.status, 0, word);
+    assert.match(help.stdout, /^usage: node sweep\.mjs <command> \[options\]\n  scan /);
+    assert.equal(help.stderr, "");
+  }
   // show pages through a whole file
   write("src/long.js", Array.from({ length: 900 }, (_, i) => `const v${i} = ${"x".repeat(60)};`).join("\n"));
   const first = S.runShow(root, "src/long.js");
@@ -1090,6 +1115,24 @@ test("run from inside the target, the scanner loads nothing from it", (t) => {
   // control: asked to, this runtime does read that config file, so the assertion above is not vacuous
   spawnSync(process.execPath, ["--experimental-default-config-file", SWEEP, "scan"], { cwd: dir, env, encoding: "utf8" });
   if (!fs.existsSync(marker)) t.diagnostic("control did not reproduce on this Node version: the runtime has no default config file to plant");
+});
+
+test("the triggers lens is told what the sweep settled about each repository", () => {
+  const view = S.renderLens("triggers", scan);
+  const at = view.indexOf("== GIT — already inspected by the sweep");
+  assert.ok(at > view.indexOf("== COMMANDS"), "after the commands");
+  const section = view.slice(at);
+  // the fixture's own repository has a tampered hook and an LFS-shaped one: live hooks are counted, not waved through
+  assert.match(section, /^ {4}\.git {2}config: .* · hooks: \d+ live \(listed above\)$/m);
+  // a repository with nothing but samples says so
+  const clean = fs.mkdtempSync(path.join(tmp, "cleanrepo-"));
+  fs.mkdirSync(path.join(clean, ".git", "hooks"), { recursive: true });
+  fs.writeFileSync(path.join(clean, ".git", "HEAD"), "ref: refs/heads/main\n");
+  fs.writeFileSync(path.join(clean, ".git", "config"), "[core]\n\tbare = false\n");
+  fs.writeFileSync(path.join(clean, ".git", "hooks", "pre-commit.sample"), "#!/bin/sh\nexit 0\n");
+  fs.writeFileSync(path.join(clean, "a.js"), "export const a = 1;\n");
+  assert.match(S.renderLens("triggers", S.runScan(clean)), /^ {4}\.git {2}config: no key that makes git start a program · hooks: sample files only$/m);
+  assert.ok(!S.renderLens("code", scan).includes("== GIT —"), "only the triggers lens carries it");
 });
 
 test("findings are ordered most severe first", () => {
