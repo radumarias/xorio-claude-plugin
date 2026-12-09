@@ -1215,8 +1215,42 @@ test("the triggers lens is told what the sweep settled about each repository", (
   fs.writeFileSync(path.join(clean, ".git", "config"), "[core]\n\tbare = false\n");
   fs.writeFileSync(path.join(clean, ".git", "hooks", "pre-commit.sample"), "#!/bin/sh\nexit 0\n");
   fs.writeFileSync(path.join(clean, "a.js"), "export const a = 1;\n");
-  assert.match(S.renderLens("triggers", S.runScan(clean)), /^ {4}\.git {2}config: no key that makes git start a program · hooks: sample files only$/m);
+  assert.match(S.renderLens("triggers", S.runScan(clean)), /^ {4}\.git {2}config: no key that makes git start a program · hooks: none that git would run$/m);
   assert.ok(!S.renderLens("code", scan).includes("== GIT —"), "only the triggers lens carries it");
+});
+
+test("the scan prints the first live report ready-made, and only the scan does", () => {
+  const block = (text) => {
+    const lines = text.split("\n");
+    const from = lines.findIndex((l) => l.startsWith("== LIVE REPORT 1 — "));
+    const to = lines.indexOf("== end of live report 1 ==");
+    assert.ok(from > 0 && to > from, "both markers are there, each on a line of its own");
+    return lines.slice(from + 1, to);
+  };
+  // the main fixture: mechanical CRITICALs, each with what it is and its evidence, and the verdict they settle
+  const hot = block(rendered);
+  const t = scan.R.tally();
+  assert.match(hot[0], /^── LIVE 1 · sweep ── /);
+  assert.ok(hot[0].endsWith(scan.R.root));
+  assert.match(hot[1], /^\d+ files · coverage (?:complete|INCOMPLETE: .+) · context flags: /);
+  assert.equal(hot[2], `${t.CRITICAL} CRITICAL · ${t.REVIEW} REVIEW · ${t.READ} READ · ${t.INFO} INFO (leads and must-read files go to the lenses)`);
+  const entries = hot.filter((l) => l.startsWith("[CRITICAL] "));
+  assert.equal(entries.length, Math.min(8, t.CRITICAL));
+  assert.ok(entries.every((l) => / — \S/.test(l)), "each entry says what it is");
+  assert.ok(hot.some((l) => l.startsWith("  Evidence: ")));
+  if (t.CRITICAL > 8) assert.ok(hot.includes(`… ${t.CRITICAL - 8} more CRITICAL, listed in the final report`));
+  assert.equal(hot.at(-1), `${t.CRITICAL} mechanical CRITICAL: the verdict is already DANGEROUS. Do not install, open or run this folder.`);
+  // it stands before the long lists, so an output cut for length never loses it
+  assert.ok(rendered.indexOf("== end of live report 1 ==") < rendered.indexOf("== CRITICAL ("));
+  // a tree with nothing mechanical says so, and says that this is not yet a verdict
+  const clean = fs.mkdtempSync(path.join(tmp, "live1-"));
+  fs.writeFileSync(path.join(clean, "a.js"), "export const a = 1;\n");
+  const calm = block(S.renderScan(S.runScan(clean)));
+  assert.equal(calm.length, 4);
+  assert.equal(calm[2], "0 CRITICAL · 0 REVIEW · 0 READ · 0 INFO (leads and must-read files go to the lenses)");
+  assert.match(calm[3], /^Nothing mechanical is critical\. That is not a verdict yet/);
+  // lens views are for the agents: no report block there
+  assert.ok(!S.renderLens("triggers", scan).includes("LIVE REPORT 1"));
 });
 
 test("findings are ordered most severe first", () => {

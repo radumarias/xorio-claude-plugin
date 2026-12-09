@@ -2673,7 +2673,7 @@ function renderGitState(R) {
   const out = ["", "== GIT — already inspected by the sweep: config, hooks folder, attributes (any problem is a finding above) =="];
   if (!R.inv.repos.length) out.push("none: no repository in this tree");
   for (const r of R.inv.repos.slice(0, 20)) {
-    out.push(`    ${vis(r.rel, 100)}  config: ${r.gate ? "no key that makes git start a program" : `NOT SAFE to run git here (${vis(r.why.join("; "), 120)})`} · hooks: ${r.hooks ? `${r.hooks} live (listed above)` : "sample files only"}`);
+    out.push(`    ${vis(r.rel, 100)}  config: ${r.gate ? "no key that makes git start a program" : `NOT SAFE to run git here (${vis(r.why.join("; "), 120)})`} · hooks: ${r.hooks ? `${r.hooks} live (listed above)` : "none that git would run"}`);
   }
   if (R.inv.repos.length > 20) out.push(`    … ${R.inv.repos.length - 20} more repositories`);
   return out;
@@ -2716,7 +2716,7 @@ function renderInventory(R) {
     if (r.trackedIgnored?.length) bits.push(`${r.trackedIgnored.length} tracked-but-ignored`);
     if (r.untrackedIgnored?.length) bits.push(`untracked+ignored: ${some(r.untrackedIgnored)}`);
     if (r.untracked?.length) bits.push(`untracked: ${some(r.untracked)}`);
-    if (r.hooks) bits.push(`${r.hooks} live hook(s)`);
+    bits.push(r.hooks ? `${r.hooks} live hook(s)` : "no live hooks");
     out.push(`    ${vis(r.rel, 100)}  ${bits.join(" · ")}`);
     if (r.recent?.length) out.push(`      recent commits: ${r.recent.slice(0, 8).join(" ¦ ")}`);
   }
@@ -2739,6 +2739,35 @@ function header(R, elapsed, extra = "") {
   ];
 }
 
+/**
+ * The first live report, ready to hand to the user: the sweep's own numbers and each mechanical CRITICAL.
+ * Printed by the tool because a report that has to be composed is a report that gets shortened or skipped.
+ */
+function renderLive1(R) {
+  const i = R.inv;
+  const t = R.tally();
+  const crit = R.sorted().filter((f) => f.sev === "CRITICAL");
+  const shown = crit.slice(0, 8);
+  const out = [
+    "== LIVE REPORT 1 — give the user the lines between this one and the end marker, as they stand ==",
+    `── LIVE 1 · sweep ── ${vis(R.root, 200)}`,
+    `${i.files} files · coverage ${i.incomplete.length ? `INCOMPLETE: ${i.incomplete.join("; ")}` : "complete"} · context flags: ${i.context.length ? i.context.join("; ") : "none"}`,
+    `${t.CRITICAL} CRITICAL · ${t.REVIEW} REVIEW · ${t.READ} READ · ${t.INFO} INFO (leads and must-read files go to the lenses)`,
+  ];
+  for (const f of shown) {
+    out.push(`[CRITICAL] ${f.check}  ${loc(f)} — ${f.msg}`);
+    if (f.ev) out.push(`  Evidence: ${f.ev}`);
+  }
+  if (t.CRITICAL > shown.length) out.push(`… ${t.CRITICAL - shown.length} more CRITICAL, listed in the final report`);
+  out.push(
+    t.CRITICAL
+      ? `${t.CRITICAL} mechanical CRITICAL: the verdict is already DANGEROUS. Do not install, open or run this folder.`
+      : "Nothing mechanical is critical. That is not a verdict yet: do not install, open or run the folder until the scan ends.",
+  );
+  out.push("== end of live report 1 ==", "");
+  return out;
+}
+
 /** Joins lines up to the output limit; the most severe sections come first, so they always fit. */
 function bounded(lines, hint) {
   const out = [];
@@ -2755,7 +2784,7 @@ function bounded(lines, hint) {
 }
 
 export function renderScan({ R, elapsed }) {
-  return bounded([...header(R, elapsed), ...renderFindings(R), ...renderSurfaces(R), ...renderCommands(R, 40), ...renderInventory(R)], "run `lens <name>` for one lens's full list");
+  return bounded([...header(R, elapsed), ...renderLive1(R), ...renderFindings(R), ...renderSurfaces(R), ...renderCommands(R, 40), ...renderInventory(R)], "run `lens <name>` for one lens's full list");
 }
 
 export function renderLens(name, { R, families, elapsed }) {

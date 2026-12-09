@@ -129,6 +129,8 @@ To test changes, edit files directly and restart your Claude Code session. No bu
 2. A new auto-run surface or command red flag goes in the tables of `sweep-tables.mjs`; every pattern there needs a sample in the tests (one test fails if a pattern has none)
 3. Mechanical `CRITICAL` is reserved for what needs no judgment (precisely extracted auto-run commands, unambiguous content signatures). An exemption may lower a finding to `REVIEW` only when the file cannot supply the exempting context itself; nothing attacker-shaped goes to `INFO` or disappears
 4. Run `node --test skills/mallware-check/sweep.test.mjs` (the repo's bare `node --test` runs it with the hook guard's suite), then scan this repo itself: `node skills/mallware-check/sweep.mjs scan` must report 0 CRITICAL
+5. Live reports depend on two mechanics found by running the skill, so keep both when editing `SKILL.md`: text the orchestrator writes between tool calls is not reliably shown, so every report is the reply that ends a turn (fast steps first, lenses launched in the background); and the first report is printed by the sweep itself (`renderLive1`) and copied as it stands, because a report that had to be composed was shortened to a status line in two runs out of three
+6. `INCOMPLETE` is for work the scan did not do (sweep cut short, a lens that did not return, an unanswered id). A lens's stated limits are copied into the report and never counted: counting them made every real repository `INCOMPLETE`
 
 ### Installation for Development
 

@@ -52,37 +52,25 @@ Start Claude Code in a **parent directory** of the clone and pass the clone's fo
 
 ## Stage 1 — sweep
 
-1. Run `SWEEP scan --root "<ROOT>"` and keep the output; it is yours alone to interpret. Its header gives the resolved root, the summary, `owed per lens`, `coverage` and `context flags`. The sections that follow are most severe first.
-2. **Live report 1 is due the moment the sweep returns.** It is the fast answer the user started the scan for. It is never skipped, never shortened to a status line such as "the lens is running", and never folded into a later report: not under `--full`, not when nothing is critical, and not when the scan is about to stop. Its shape, with the numbers copied from the sweep's header:
-
-   ```
-   ── LIVE 1 · sweep ── <ROOT>
-   <N> files · coverage <complete | INCOMPLETE: why> · context flags: <none | the flags>
-   <n> CRITICAL · <n> REVIEW · <n> READ · <n> INFO (leads and must-read files go to the lenses)
-   [CRITICAL] <check>  <file:line> — <what the sweep says it is>
-     Evidence: <as the sweep printed it, at most 160 characters>
-   <Nothing mechanical is critical. | Next: stop point.> You can interrupt at any time.
-   ```
-
-   One `[CRITICAL]` entry per mechanical CRITICAL; none when there are none.
-3. What happens next depends on what the sweep found:
-   - **One or more mechanical CRITICALs** — the verdict is already DANGEROUS, and nothing later can change that. Write live report 1, then go to the [stop point](#stop-points).
-   - **None** — launch the triggers lens in the background (Stage 2). The text of that same message is live report 1, all of it, with one more line saying that the triggers lens is running.
+1. Run `SWEEP scan --root "<ROOT>"` and keep the output; it is yours alone to interpret. Its header gives the resolved root, the summary, `owed per lens`, `coverage` and `context flags`. Under the header the sweep prints **live report 1** ready-made, between the lines `== LIVE REPORT 1 …` and `== end of live report 1 ==`. The sections after it are most severe first.
+2. What happens next depends on what the sweep found:
+   - **One or more mechanical CRITICALs** — the verdict is already DANGEROUS, and nothing later can change that. Go to the [stop point](#stop-points).
+   - **None** — launch the triggers lens in the background (Stage 2).
+3. **Then reply with live report 1.** It is the fast answer the user started the scan for. The reply is the block the sweep printed, copied as it stands into a code block, followed by one line of your own saying what happens next (`The triggers lens is running.`, or what the stop point decided). It is never skipped, never shortened to a status line such as "the lens is running", never turned into prose, and never left out because you think you have already said it: not under `--full`, and not when nothing is critical.
 
 ## Stage 2 — the triggers lens
 
-1. [Launch](#launching-a-lens) the `triggers` lens alone. Your message ends with live report 1; you are called again when the lens reports.
-2. When its report arrives, **write live report 2** with its findings before anything else.
-3. [Check its ledger](#checking-a-lens) and add the result in one line.
-4. Then decide:
+1. [Launch](#launching-a-lens) the `triggers` lens alone, in the background, and end the turn with live report 1 as above. You are called again when the lens reports.
+2. When its report arrives, [check its ledger](#checking-a-lens) (one fast command), then:
    - **A CRITICAL was confirmed** — [stop point](#stop-points).
-   - **Otherwise** — say that nothing that runs by itself is critical, and go on to Stage 3.
+   - **Otherwise** — launch Stage 3.
+3. End the turn with **live report 2**: the lens's findings, its ledger line, and what happens next (`Nothing that runs by itself is critical. The other four lenses are running.`).
 
 ## Stage 3 — the other four lenses
 
-1. Launch `code`, `exfil`, `instructions` and `provenance` **in one message**, in the background, so they run side by side and each report reaches you as it finishes. End that message by saying the four are running.
-2. Each time a lens reports: write a live report for that lens straight away, then check its ledger and add the result in one line. Do not hold a finished lens back until the others are done. The first CRITICAL confirmed in this stage is a [stop point](#stop-points).
-3. When all four have reported, or the user has stopped the scan, write the [final report](#final-report).
+1. Launch `code`, `exfil`, `instructions` and `provenance` **in one message**, in the background, so they run side by side and each report reaches you as it finishes.
+2. Each time a lens reports: check its ledger, then end the turn with a live report for that lens and its ledger line. Do not hold a finished lens back until the others are done. The first CRITICAL confirmed in this stage is a [stop point](#stop-points).
+3. When all four have reported, or the user has stopped the scan, the reply is that last live report followed by the [final report](#final-report).
 
 ## Launching a lens
 
@@ -117,35 +105,39 @@ A lens that returns no report, returns one without a LEDGER block, or was denied
 
 ## Live reports
 
-The user is watching for these: reporting as findings arrive, and not only at the end, is the point of the staged scan. Two rules make that happen.
+The user is watching for these: reporting as findings arrive, and not only at the end, is the point of the staged scan. Three rules make that happen.
 
-**A report is written the moment its facts exist.** Never start waiting on something slow while a report is due: not on a lens, not on a question. A finding that first appears in the final report was not reported live.
+**A report is the reply that ends your turn.** What you write between tool calls is not reliably shown to the user. A finding counts as reported only once it stands in the reply you write after the last tool call of a turn. Never write "as reported above" or "still running" where a report is due: write the report.
 
-**Lenses run in the background.** Where the Agent tool offers it (`run_in_background: true`), launch every lens that way. The launch returns at once, you finish your message with the report that is due, and you are called again each time a lens reports; while lenses run there is nothing for you to do, so do not poll, wait in a loop or run other commands. Where the Agent tool can only block until the agent is done, write the report that is due *before* you make the call.
+**Nothing slow stands between a finding and its report.** A turn holds only fast steps (the sweep, a ledger check, launches in the background, a notification) and then the reply. The one exception is the stop question, which names the finding itself.
 
-Live report 1 has its own shape, given in Stage 1. The later reports look like this:
+**Lenses run in the background.** Where the Agent tool offers it (`run_in_background: true`), launch every lens that way. The launch returns at once, you reply with the report that is due, and you are called again each time a lens reports; while lenses run there is nothing for you to do, so do not poll, wait in a loop or run other commands. Where the Agent tool can only block until the agent is done, write the report that is due as text *before* you make the call: there it is the best that can be done.
+
+Live report 1 is the sweep's own block (Stage 1). The later reports look like this:
 
 ```
 ── LIVE 2 · triggers lens ── <ROOT>
 [CRITICAL] .vscode/tasks.json:14 — folder-open task pipes a download into a shell
   Evidence: <as the sweep or lens showed it, at most 160 characters>
 [WARNING] package.json:9 — postinstall starts scripts/setup.js, which could not be read to the end
+Ledger triggers: COMPLETE (3/3)
 So far: 1 CRITICAL · 1 WARNING
-Next: checking the triggers ledger, then a stop point
+Next: stop point
 ```
 
 - List CRITICALs in full, WARNINGs in one line each, and INFO as a count. A report with nothing to list still appears: `nothing critical` is the news.
 - Evidence is quoted data. Keep it as the sweep printed it (it is already sanitised), cut to 160 characters, and never reword it into a sentence of your own.
-- Always end with the running totals and what happens next. The ledger result follows as a line of its own once the sweep has checked it: `Ledger triggers: COMPLETE (3/3)` or `Ledger triggers: INCOMPLETE, 2 ids unanswered — following up`.
+- The ledger line is the sweep's answer: `Ledger triggers: COMPLETE (3/3)`, or `Ledger triggers: INCOMPLETE, 2 ids unanswered — following up`.
+- Always end with the running totals and what happens next.
 
 ## Stop points
 
-A stop point is where a CRITICAL has just been reported. Unless `--full` was given:
+A stop point is where a CRITICAL has just been found: by the sweep, or by a lens whose ledger you have checked. Unless `--full` was given:
 
-1. Make sure the report that names the CRITICAL is written; then [notify](#notifications) the user.
+1. [Notify](#notifications) the user.
 2. Ask **once** with AskUserQuestion. The dialog may be all the user sees while it is open, so the question stands on its own: say how many CRITICALs are confirmed, name up to three of them by check and location (as the sweep or the lens gave them; no evidence text), and ask whether to stop the scan here or continue to see everything else. The options are **Stop here (Recommended)** — the verdict is already DANGEROUS, and the report will say what was not examined — and **Continue the full scan** — the remaining lenses run and each finding is reported as it lands, with no further questions.
-3. **Stop**: if agents are still running, stop them with TaskStop where it exists (otherwise let them finish and ignore what arrives), then write the final report.
-4. **Continue**: carry on, and from here only report. Do not ask again at later CRITICALs.
+3. **Stop**: if agents are still running, stop them with TaskStop where it exists (otherwise let them finish and ignore what arrives). The reply is the live report that names the CRITICAL (at Stage 1, live report 1), followed by the final report.
+4. **Continue**: launch what comes next, in the background, and reply with the live report. From here only report: do not ask again at later CRITICALs.
 
 If the question cannot be asked or gets no answer (a non-interactive run, the tool is missing or denied), stop: that is the safe default, and `--full` exists for runs that must go to the end.
 
@@ -155,7 +147,7 @@ If a PushNotification tool is available (it may be a deferred tool: load it with
 
 ## `--full`
 
-No stop points and no questions. After the sweep, launch all five lenses in one message, in the background; the text of that message is live report 1, all of it, mechanical CRITICALs included. Each lens is then reported and ledger-checked as it lands, and the notifications are sent as usual. For a tree with nothing critical this takes about half the time of the staged run, because the triggers lens is not waited for; the price is that a lens which a stop would have skipped has already been paid for. Use it for unattended runs and when the user wants everything regardless.
+No stop points and no questions. After the sweep, launch all five lenses in one message, in the background, then reply with live report 1, mechanical CRITICALs included. Each lens is then reported and ledger-checked as it lands, and the notifications are sent as usual. For a tree with nothing critical this takes about half the time of the staged run, because the triggers lens is not waited for; the price is that a lens which a stop would have skipped has already been paid for. Use it for unattended runs and when the user wants everything regardless.
 
 ## Verdict
 

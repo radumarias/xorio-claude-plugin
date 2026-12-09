@@ -4,7 +4,7 @@ The other lenses read what is in the tree. You establish how it got there and na
 
 ## What the sweep gives you
 
-`SWEEP lens provenance` ends with DEPENDENCIES, NOT MODEL-READ, OPAQUE and REPOSITORIES sections. `SWEEP history` lists commit-level anomalies and the commits that introduced hidden text; `SWEEP history --show COMMIT --path FILE` shows one commit's change to one file.
+`SWEEP lens provenance` ends with DEPENDENCIES, NOT MODEL-READ, OPAQUE and REPOSITORIES sections. REPOSITORIES says for each repository whether git could safely be run in it and whether it holds a live hook; the sweep has inspected the hooks folder, so do not probe it by hand. `SWEEP history` lists commit-level anomalies and the commits that introduced hidden text; `SWEEP history --show COMMIT --path FILE` shows one commit's change to one file.
 
 Your ids, by check:
 

@@ -18,7 +18,7 @@ Not yours: the `ci` group (workflows run on a server, not on this machine), file
 
 - **RUN SURFACE** — the files tools load by themselves, grouped by trigger: `install`, `open`, `git`, `assistant-exec`, `run`, `ci`.
 - **COMMANDS** — every literal command string the sweep extracted from those files. A line marked `[auto]` runs without the person typing it.
-- **GIT** — what the sweep settled for each repository: whether its config holds a key that makes git start a program, and whether the hooks folder holds anything but samples. Do not open `.git` files to re-check it; a problem there is already a finding with an id.
+- **GIT** — what the sweep settled for each repository: whether its config holds a key that makes git start a program, and whether its hooks folder holds a hook that git would run (sample files do not count). Do not open `.git` files to re-check it; a problem there is already a finding with an id.
 
 Your ids, by check:
 
