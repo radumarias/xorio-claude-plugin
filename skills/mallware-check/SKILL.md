@@ -110,7 +110,7 @@ A lens that returns no report, returns one without a LEDGER block, or was denied
 
 ## Live reports
 
-The user is watching for these. Print one the moment a stage or a lens finishes, before starting anything else:
+The user is watching for these. The moment a stage or a lens finishes, print its report as plain text in your reply, **before any other tool call**: before a notification, a question, a ledger follow-up or the next launch. This holds when the scan is about to stop as well: a finding that first appears in the final report was not reported live.
 
 ```
 ── LIVE 2 · triggers lens ── <ROOT>
@@ -131,7 +131,7 @@ Next: stop point
 A stop point is where a CRITICAL has just been reported. Unless `--full` was given:
 
 1. [Notify](#notifications) the user.
-2. Ask **once** with AskUserQuestion: "A critical finding is confirmed (listed above). Stop the scan here, or continue to see everything else?" with the options **Stop here (Recommended)** — the verdict is already DANGEROUS, and the report will say what was not examined — and **Continue the full scan** — the remaining lenses run and each finding is reported as it lands, with no further questions.
+2. Ask **once** with AskUserQuestion. The dialog may be all the user sees while it is open, so the question stands on its own: say how many CRITICALs are confirmed, name up to three of them by check and location (as the sweep or the lens gave them; no evidence text), and ask whether to stop the scan here or continue to see everything else. The options are **Stop here (Recommended)** — the verdict is already DANGEROUS, and the report will say what was not examined — and **Continue the full scan** — the remaining lenses run and each finding is reported as it lands, with no further questions.
 3. **Stop**: if agents are still running, stop them with TaskStop where it exists (otherwise let them finish and ignore what arrives), then write the final report.
 4. **Continue**: carry on, and from here only report. Do not ask again at later CRITICALs.
 

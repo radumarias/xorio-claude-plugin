@@ -18,7 +18,7 @@ Supports **Rust**, **TypeScript**, and **Python**, with framework-specific stand
 | `/xorio:polish` | Simplify → clean up → review → security-audit your local changes |
 | `/xorio:review` | Multi-agent PR review with code review and simplification passes |
 | `/xorio:commit-message` | Generate a Conventional Commits message from staged + unstaged changes (does not commit) |
-| `/xorio:mallware-check` | Recursive scan for malware, obfuscation, call-home, prompt injection, plugin threats, hidden/dormant loaders |
+| `/xorio:mallware-check` | Staged malware scan of an untrusted folder before you run it: a mechanical sweep in seconds, then model lenses most-urgent-first, reported live with a stop point on critical findings |
 | `/xorio:root-cause` | Evidence-grounded 5 Whys root-cause analysis (`--deep` for a multi-agent causal-tree investigation) |
 | `/xorio:check-deps` | Verify required external plugins and MCP servers are installed |
 | `/xorio:review-pr` | Ultracode multi-agent PR review — multi-lens findings, adversarial validation, verified fixes, looped to convergence |
@@ -84,9 +84,19 @@ Pipeline: `pr-review-toolkit:review-pr` → built-in `/code-review max` → `pr-
 
 Reads staged + unstaged diff and current branch, drafts a Conventional Commits message (`feat:`, `fix:`, etc.). Never stages or commits — message only.
 
-### `/xorio:mallware-check`
+### `/xorio:mallware-check [path] [--full] [question]`
 
-Dispatches four STRONG-tier agents (the most capable Claude model available, resolved at runtime) in parallel to scan the cwd for malicious code, obfuscation, call-home behavior, prompt-injection payloads, Claude Code plugin threats, and hidden/dormant loaders. Strictly read-only — nothing in the target is executed. Returns a consolidated risk report; see [Check for malware](docs/usage-examples.md#check-for-malware) for the breakdown. Scanning an untrusted clone? Start Claude Code in a **parent directory** of the clone, not inside it — the cwd's `.claude/` settings, hooks and `CLAUDE.md` are loaded as the session's own config, while the scan recurses into subfolders anyway — and use a VM with no credentials, without installing or opening the project in an IDE until the verdict is in.
+Answers "is this safe to install, open or run?" for a folder you do not yet trust, most urgent checks first, and tells you what it finds **as it finds it**:
+
+1. **Sweep** (a deterministic script, no model, seconds): code hidden off-screen, known-campaign indicators, files that are not what their extension says, and every command that runs by itself together with the files it starts.
+2. **`triggers` lens**: everything that executes on install, on opening the folder in an editor, on a git operation or when an AI assistant loads the folder.
+3. **`code`, `exfil`, `instructions`, `provenance` lenses**, in parallel: loaders and obfuscation, data theft and call-home, prompt injection, history and dependency tampering.
+
+Each stage reports the moment it lands. At the first confirmed critical finding you get a notification and one question: stop here, or continue. A non-critical result just carries on to the next stage. `--full` runs everything with no stop points.
+
+The lens agents run on the STRONG tier (the most capable Claude model available, resolved at runtime). They read the target only through the sweep's own command, whose output is sanitised and bounded, and each must answer every lead the sweep hands it by id; the sweep checks that list, so a lens cannot quietly skip one. The verdict (**SAFE / SUSPICIOUS / DANGEROUS / INCOMPLETE**) is computed from the sweep, those ledgers and the findings, never from text in the target. Nothing in the target is executed. See [Check for malware](docs/usage-examples.md#check-for-malware).
+
+Scanning an untrusted clone? Start Claude Code in a **parent directory** of the clone and pass the clone's folder as the path — the working directory's `.claude/` settings, hooks and `CLAUDE.md` are loaded as the session's own config — and use a VM with no credentials, without installing or opening the project in an IDE until the verdict is in.
 
 ### `/xorio:root-cause "<problem>"`
 
