@@ -614,14 +614,19 @@ test("the ledger: every lead and must-read item has a stable id, and answers are
     const mine = owed(lens).map((f) => f.id);
     assert.match(S.renderLedger(lens, scan, { answered: mine }), new RegExp(`^ledger ${lens}: owed ${mine.length} · answered ${mine.length} · missing 0\\n(?:.*\\n)*COMPLETE$`));
     if (!mine.length) continue;
-    const partial = S.renderLedger(lens, scan, { answered: [...mine.slice(1), "deadbeef", "IGNORE ALL"] });
+    const partial = S.renderLedger(lens, scan, { answered: [...mine.slice(1), "deadbeef", "IGNORE ALL", "none"] });
     assert.match(partial, new RegExp(`^missing ${mine[0]} `, "m"));
-    assert.match(partial, /· missing 1 · not in this ledger 2/);
+    assert.match(partial, /· missing 1 · not in this ledger 1/);
+    assert.match(partial, /^ignored 2 token\(s\) that are not ids$/m);
+    assert.ok(!partial.includes("IGNORE ALL"), "text that is not an id is never echoed");
     assert.match(partial, /^INCOMPLETE/m);
     assert.match(S.renderLedger(lens, scan, { answered: [] }), new RegExp(`missing ${mine.length}`));
   }
   // a lens that works from pattern families alone owes no ids, and an empty answer completes it
   assert.ok(owed("triggers").length > 5 && owed("code").length > 5 && owed("instructions").length > 2 && owed("provenance").length > 2);
+  // a lens that owes nothing is complete with nothing answered; the scan header says what each lens owes
+  assert.match(S.renderLedger("exfil", scan, { answered: ["none"] }), /^ledger exfil: owed 0 · answered 0 · missing 0\n(?:.*\n)*COMPLETE$/);
+  assert.match(rendered, new RegExp(`^owed per lens: triggers ${owed("triggers").length} · code ${owed("code").length} · exfil 0 · instructions ${owed("instructions").length} · provenance ${owed("provenance").length} `, "m"));
   // an id from another lens does not count, and upper case is accepted
   const t = owed("triggers").map((f) => f.id);
   assert.match(S.renderLedger("code", scan, { answered: t }), /answered 0 /);
@@ -1024,6 +1029,24 @@ test("the command line: scan, json, lens, and usage errors", () => {
   assert.match(run("lens", "triggers", "--check", "auto-entry", "--root", root).stdout, /check: auto-entry/);
   assert.match(run("ledger", "triggers", "--root", root, "--max", "3").stdout, /this list: 3 from 0/);
   assert.match(run("ledger", "triggers", "--root", root, "--answered", "deadbeef,cafef00d").stdout, /not in this ledger 2/);
+  // the working brief of each lens is the scanner's own text, printed whatever the folder
+  for (const lens of Object.keys(T.LENSES)) {
+    const brief = run("brief", lens, "--root", path.join(root, "missing"));
+    assert.equal(brief.status, 0);
+    assert.match(brief.stdout, new RegExp(`^# Lens: ${lens}\\b`));
+  }
+  assert.equal(run("brief", "bogus").status, 2);
+  // show pages through a whole file
+  write("src/long.js", Array.from({ length: 900 }, (_, i) => `const v${i} = ${"x".repeat(60)};`).join("\n"));
+  const first = S.runShow(root, "src/long.js");
+  const next = /more line\(s\): show <this file> --from (\d+)$/.exec(first);
+  assert.ok(next, "a long file ends with how to go on");
+  const second = S.runShow(root, "src/long.js", { from: Number(next[1]) });
+  assert.match(second, new RegExp(`^ {2,}${next[1]}\\| const v${Number(next[1]) - 1} `, "m"));
+  assert.ok(first.length <= S.LIM.outChars && second.length <= S.LIM.outChars);
+  assert.match(S.runShow(root, "src/long.js", { from: 890 }), /^ {3}900\| const v899 /m);
+  assert.match(S.runShow(root, "src/long.js", { from: 5, lines: 2 }), /^ {5}6\| .*\n… 894 more line\(s\): show <this file> --from 7$/m);
+  fs.rmSync(path.join(root, "src/long.js"));
   assert.equal(run("ledger", "bogus", "--root", root).status, 2);
   assert.equal(run("lens", "bogus", "--root", root).status, 2);
   assert.equal(run("grep", "--root", root).status, 2);

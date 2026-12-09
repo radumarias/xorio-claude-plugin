@@ -21,7 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   KCI, CODE_EXT, TEXT_EXT, PROSE_EXT, BIN_EXT, EXEC_KINDS, ARCHIVE_KINDS, LAUNCHER_EXT, PICKLE_EXT, SCRIPT_SHAPE,
   DEP_DIRS, PROTECTED, EXEC_ENV_KEY, SURFACES, AUTO_GROUPS, LIFECYCLE_SCRIPTS, SETTINGS_EXEC_KEYS,
@@ -2470,14 +2470,18 @@ export function renderCheck(name, check, { R, elapsed }, from = 0, file = null) 
 export function renderLedger(name, { R }, { answered = null, from = 0, max = Infinity } = {}) {
   const owed = R.sorted().filter((f) => f.lens === name && OWED.has(f.sev));
   if (answered) {
-    const got = new Set(answered.map((a) => a.trim().toLowerCase()).filter(Boolean));
+    // only tokens shaped like an id count: anything else on the command line is dropped, never matched
+    const tokens = answered.map((a) => a.trim().toLowerCase()).filter(Boolean);
+    const got = new Set(tokens.filter((a) => /^[0-9a-f]{8}$/.test(a)));
+    const dropped = tokens.length - tokens.filter((a) => /^[0-9a-f]{8}$/.test(a)).length;
     const missing = owed.filter((f) => !got.has(f.id));
     const known = new Set(owed.map((f) => f.id));
     const unknown = [...got].filter((id) => !known.has(id));
     const out = [`ledger ${name}: owed ${owed.length} · answered ${owed.length - missing.length} · missing ${missing.length}${unknown.length ? ` · not in this ledger ${unknown.length}` : ""}`];
     for (const f of missing.slice(0, 300)) out.push(`missing ${f.id} ${f.sev} ${f.check} ${loc(f)}`);
     if (missing.length > 300) out.push(`… ${missing.length - 300} more missing`);
-    if (unknown.length) out.push(`not in this ledger (wrong lens, or not an id): ${unknown.slice(0, 40).map((u) => vis(u, 16)).join(" ")}`);
+    if (unknown.length) out.push(`not in this ledger (another lens, or no such id): ${unknown.slice(0, 40).join(" ")}`);
+    if (dropped) out.push(`ignored ${dropped} token(s) that are not ids`);
     // a scan cut short owes fewer ids than the tree holds: an answer to each of them proves nothing
     const cut = R.inv.incomplete;
     out.push(cut.length ? `coverage: INCOMPLETE — ${cut.slice(0, 3).join("; ")}${cut.length > 3 ? `; … (${cut.length})` : ""}` : "coverage: complete");
@@ -2581,6 +2585,7 @@ function header(R, elapsed, extra = "") {
     `MALLWARE-CHECK SWEEP${extra}`,
     `root: ${vis(R.root, 200)}`,
     `summary: ${t.CRITICAL} CRITICAL · ${t.REVIEW} REVIEW · ${t.READ} READ · ${t.INFO} INFO`,
+    `owed per lens: ${LENS_NAMES.map((l) => `${l} ${R.findings.filter((f) => f.lens === l && OWED.has(f.sev)).length}`).join(" · ")} (ids a lens answers for: ledger <lens>)`,
     `files: ${i.files} (${(i.bytes / 1024).toFixed(0)} KB read) · text ${i.text} · inside installed-dependency dirs ${i.lightFiles} · symlinks ${i.symlinks} · repositories ${i.repos.length} · ${elapsed} ms`,
     `coverage: ${i.incomplete.length ? `INCOMPLETE — ${i.incomplete.join("; ")}` : "complete"}`,
     `context flags: ${i.context.length ? i.context.join("; ") : "none detected mechanically"}`,
@@ -2682,7 +2687,12 @@ export function runGrep(root, { patterns, ignoreCase = false, exts = null, under
 }
 
 /** A bounded window on one file. Refuses anything that is not a regular file inside the tree. */
-export function runShow(root, file, { line = null, col = null, span = 300, lines = 40 } = {}) {
+/**
+ * A bounded, sanitised view of one file. With `line`, the lines around it (and with `col`, that part of
+ * a long line). Without, the file from line `from` on, as many lines as fit: the last line says how to
+ * go on, so a whole file can be read in a few calls.
+ */
+export function runShow(root, file, { line = null, col = null, span = 300, from = null, lines = null } = {}) {
   const abs = path.resolve(root, file);
   let real;
   let st;
@@ -2701,10 +2711,15 @@ export function runShow(root, file, { line = null, col = null, span = 300, lines
   if (!readsAsText(buf, kind) && !CODE_EXT.has(ext) && !TEXT_EXT.has(ext)) return `binary content (${kind}, ${size} bytes): not shown`;
   const { text, enc, nul } = decodeText(buf);
   const starts = lineIndex(text);
-  const from = Math.max(1, (line ?? 1) - (line ? 4 : 0));
-  const to = Math.min(starts.length, from + (line ? 9 : lines) - 1);
-  const out = [`${vis(file, 160)} · ${size} bytes · ${enc}${nul ? " · contains NUL bytes" : ""} · ${starts.length} lines`];
-  for (let i = from; i <= to; i++) {
+  const first = line ? Math.max(1, line - 4) : Math.max(1, Math.min(starts.length, from ?? 1));
+  const to = Math.min(starts.length, first + (line ? 9 : Math.max(1, Math.min(2000, lines ?? 2000))) - 1);
+  const out = [`${vis(file, 160)} · ${size} bytes · ${enc}${nul ? " · contains NUL bytes" : ""} · ${starts.length} lines${size > LIM.fileBytes ? ` · only the first ${LIM.fileBytes} bytes are read` : ""}`];
+  let used = out[0].length;
+  for (let i = first; i <= to; i++) {
+    if (used > LIM.outChars - 400) {
+      out.push(`… ${starts.length - i + 1} more line(s): show <this file> --from ${i}`);
+      return out.join("\n");
+    }
     const s = starts[i - 1];
     const e = i < starts.length ? starts[i] - 1 : text.length;
     const full = text.slice(s, e);
@@ -2719,7 +2734,9 @@ export function runShow(root, file, { line = null, col = null, span = 300, lines
       note = ` [line is ${full.length} chars: add --line ${i} --col N to see further]`;
     }
     out.push(`${String(i).padStart(6)}| ${vis(piece, span + 200)}${note}`);
+    used += out[out.length - 1].length + 1;
   }
+  if (!line && to < starts.length) out.push(`… ${starts.length - to} more line(s): show <this file> --from ${to + 1}`);
   return out.join("\n");
 }
 
@@ -2780,7 +2797,10 @@ const USAGE = `usage: node sweep.mjs <command> [options]
                                                  --from/--max); with --answered, the ones still missing
   grep    -e REGEX [-e ...] [-i] [--ext a,b] [--under PATH] [-C N] [--max N] [--counts] [--deps]
                                                  search every file; ignore files and NUL bytes hide nothing
-  show     FILE [--line N] [--col N] [--span N]  bounded view; reaches the far end of long lines
+  show     FILE [--from N] [--lines M]           the file from line N on, as much as fits; the last line
+                                                 says how to go on
+           FILE --line N [--col N] [--span N]    the lines around N; with --col, that part of a long line
+  brief    <lens>                                the working brief for that lens (the scanner's own text)
   history  [--show COMMIT [--path PATH]]         commit anomalies and introducing commits, hardened git
   common:  --root DIR (default: current directory)`;
 
@@ -2798,9 +2818,16 @@ function main(argv) {
     else if (a === "-i") opt.i = true;
     else if (a === "-C") opt.C = Number(rest[++i]);
     else if (a === "--json" || a === "--counts" || a === "--deps") opt[a.slice(2)] = true;
-    else if (["--root", "--ext", "--under", "--max", "--line", "--col", "--span", "--show", "--path", "--budget-ms", "--check", "--from", "--max", "--answered"].includes(a)) opt[a.slice(2)] = rest[++i];
+    else if (["--root", "--ext", "--under", "--max", "--line", "--col", "--span", "--show", "--path", "--budget-ms", "--check", "--from", "--max", "--answered", "--lines"].includes(a)) opt[a.slice(2)] = rest[++i];
     else if (a.startsWith("-")) return fail(`unknown option ${a}`);
     else opt.pos.push(a);
+  }
+  if (cmd === "brief") {
+    // the scanner's own text, kept beside this file: nothing here comes from the scanned tree
+    const name = opt.pos[0];
+    if (!LENS_NAMES.includes(name)) return fail(`brief needs a lens: ${LENS_NAMES.join(", ")}`);
+    process.stdout.write(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "references", `lens-${name}.md`), "utf8"));
+    return 0;
   }
   const root = path.resolve(opt.root ?? process.cwd());
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) return fail(`not a directory: ${root}`);
@@ -2832,7 +2859,7 @@ function main(argv) {
     }
   } else if (cmd === "show") {
     if (!opt.pos[0]) return fail("show needs a file path");
-    console.log(runShow(root, opt.pos[0], { line: opt.line ? Number(opt.line) : null, col: opt.col ? Number(opt.col) : null, span: Math.min(2000, Number(opt.span) || 300) }));
+    console.log(runShow(root, opt.pos[0], { line: opt.line ? Number(opt.line) : null, col: opt.col ? Number(opt.col) : null, span: Math.min(2000, Number(opt.span) || 300), from: opt.from ? Number(opt.from) : null, lines: opt.lines ? Number(opt.lines) : null }));
   } else if (cmd === "history") {
     console.log(runHistory(root, { show: opt.show ?? null, filePath: opt.path ?? null }));
   } else return fail(cmd ? `unknown command ${cmd}` : "missing command");
