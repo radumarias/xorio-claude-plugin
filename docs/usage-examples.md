@@ -382,8 +382,9 @@ The scan is ordered so that the worst news arrives first, and every stage report
   continue?* Stop, and you have a DANGEROUS verdict with containment steps without paying
   for the rest. Continue, and the remaining stages report as they land, with no more questions.
 - **Nothing critical**: the scan moves on by itself; warnings are shown as they arrive.
-- **`--full`**: no questions, all five lenses start right after the sweep. About half the
-  wait when nothing is critical; you pay for lenses a stop would have skipped.
+- **`--full`**: no questions, all five lenses start right after the sweep. When nothing is
+  critical that saves the wait for the triggers lens (a tenth to a third of the total in the
+  runs measured so far); you pay for lenses a stop would have skipped.
 - **`--fable`**: the lenses run on Fable at maximum effort instead of the default top tier
   (Opus today). Each lens is already a multi-minute agent; reserve this for trees that warrant it.
 

@@ -147,7 +147,7 @@ If a PushNotification tool is available (it may be a deferred tool: load it with
 
 ## `--full`
 
-No stop points and no questions. After the sweep, launch all five lenses in one message, in the background, then reply with live report 1, mechanical CRITICALs included. Each lens is then reported and ledger-checked as it lands, and the notifications are sent as usual. For a tree with nothing critical this takes about half the time of the staged run, because the triggers lens is not waited for; the price is that a lens which a stop would have skipped has already been paid for. Use it for unattended runs and when the user wants everything regardless.
+No stop points and no questions. After the sweep, launch all five lenses in one message, in the background, then reply with live report 1, mechanical CRITICALs included. Each lens is then reported and ledger-checked as it lands, and the notifications are sent as usual. For a tree with nothing critical this saves the wait for the triggers lens, a tenth to a third of the staged run's time in the runs measured so far; the price is that a lens which a stop would have skipped has already been paid for. Use it for unattended runs and when the user wants everything regardless.
 
 ## Verdict
 
