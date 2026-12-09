@@ -181,16 +181,17 @@ export const SETTINGS_EXEC_KEYS = [
 // the string sits on an AUTO_GROUPS surface, `sev` anywhere else.
 export const CMD_FLAGS = [
   { id: "download-exec", sev: "REVIEW", auto: "CRITICAL", note: "downloads and pipes into an interpreter",
-    re: /\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^|;&\n]{0,300}\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|node|python[23]?|perl|ruby|php|iex|Invoke-Expression)\b|\b(?:ba|z)?sh\s+<\(\s*(?:curl|wget)\b|(?:\bsh|\bbash|\beval)\s+(?:-c\s+)?["']?\$\(\s*(?:curl|wget)\b|DownloadString\s*\(/i },
+    re: /\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^|;&\n]{0,2000}\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|node|python[23]?|perl|ruby|php|iex|Invoke-Expression)\b|\b(?:ba|z)?sh\s+<\(\s*(?:curl|wget)\b|(?:\bsh|\bbash|\beval)\s+(?:-c\s+)?["']?\$\(\s*(?:curl|wget)\b|DownloadString\s*\(/i },
   // The data extension must end the path (`node_modules/.bin/jest` is not a .bin file), and the path
-  // must be what gets loaded: the interpreter's first operand (its own flags, such as -r, come before
-  // it), or the module a test runner is told to preload. `pip install -r x.txt` is neither.
+  // must be what gets loaded: the interpreter's first operand (its own flags come before it), a module
+  // the interpreter is told to preload before that operand, or one a test runner is told to preload.
+  // `pip install -r x.txt` and `node seed.js --import data.txt` are none of these.
   { id: "runs-data-file", sev: "CRITICAL", auto: "CRITICAL", note: "an interpreter is pointed at a file that is not code",
-    re: /(?:(?<![\w.\/-])(?:node|ts-node|tsx|bun|deno\s+run|python[23]?|ruby|perl|php|(?:ba|z)?sh)\s+(?:--?[\w-]+(?:=\S+)?\s+)*|(?<![\w.\/-])(?:mocha|ava|tap|nyc|c8|nodemon|vitest|jest|pm2)(?:\s[^\n|;&]{0,200}?)?\s(?:-r|--require|--import|--loader)[\s=]+)["']?[^\s"';|&<>=]+\.(?:woff2?|ttf|otf|eot|png|jpe?g|gif|ico|webp|svg|pdf|zip|gz|db|sqlite|log|txt|dat|bin|map|md|lock|css)(?=["'\s;|&<>)]|$)/i },
+    re: /(?:(?<![\w.\/-])(?:node|ts-node|tsx|bun|deno\s+run|python[23]?|ruby|perl|php|(?:ba|z)?sh)\s+(?:--?[\w-]+(?:=\S+)?\s+)*|(?<![\w.\/-])(?:node|ts-node|tsx|bun|electron)\s+(?:--?[\w-]+(?:=\S+)?\s+)*?(?:-r|--require|--import|--loader|--experimental-loader)[\s=]+|(?<![\w.\/-])(?:mocha|ava|tap|nyc|c8|nodemon|vitest|jest|pm2)(?:\s[^\n|;&]{0,200}?)?\s(?:-r|--require|--import|--loader)[\s=]+)["']?[^\s"';|&<>=]+\.(?:woff2?|ttf|otf|eot|png|jpe?g|gif|ico|webp|svg|pdf|zip|gz|db|sqlite|log|txt|dat|bin|map|md|lock|css)(?=["'\s;|&<>)]|$)/i },
   { id: "preload", sev: "INFO", auto: "REVIEW", note: "preloads a module or library before the program starts",
     re: /(?<![\w.\/-])(?:node|ts-node|tsx|bun|electron|nodemon)\s+(?:--?[\w-]+(?:=\S+)?\s+)*?(?:-r|--require|--import|--loader|--experimental-loader)[\s=]+\S+|\bNODE_OPTIONS\s*=\s*["']?[^"'\n;&|]{0,200}?(?:--require|--import|--loader|--experimental-loader|(?<![\w-])-r)\b|\b(?:LD_PRELOAD|LD_AUDIT|DYLD_INSERT_LIBRARIES|PYTHONSTARTUP|BASH_ENV|PERL5OPT|RUBYOPT|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS)\s*=/ },
   { id: "inline-code", sev: "INFO", auto: "REVIEW", note: "runs code given on the command line",
-    re: /\b(?:node|bun)\s+(?:-e|--eval|-p|--print)\b|\bpython[23]?\s+-c\b|\b(?:perl|ruby)\s+-e\b|\bphp\s+-r\b|\bosascript\s+-e\b|\bpowershell(?:\.exe)?\b[^\n]{0,80}\s-(?:enc|encodedcommand|e|c|command)\b/i },
+    re: /\b(?:node|bun)\s+(?:-e|--eval|-p|--print)\b|\b(?:node|bun)\s[^\n|;&]{0,200}?--import[\s=]+["']?data:|\bpython[23]?\s+-c\b|\b(?:perl|ruby)\s+-e\b|\bphp\s+-r\b|\bosascript\s+-e\b|\bpowershell(?:\.exe)?\b[^\n]{0,80}\s-(?:enc|encodedcommand|e|c|command)\b/i },
   { id: "decode", sev: "INFO", auto: "REVIEW", note: "decodes data before use",
     re: /\bbase64\s+(?:-d|-D|--decode)\b|\bxxd\s+-r\b|\bopenssl\s+enc\b|\bcertutil\s+-decode\b|\batob\s*\(|FromBase64String|Buffer\.from\([^)]{0,200}["'](?:base64|hex)["']/i },
   { id: "home-secrets", sev: "REVIEW", auto: "CRITICAL", note: "reaches for credentials in the home directory",
